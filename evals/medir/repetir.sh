@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# REPETIR UNA ETAPA (M3b): k ejecuciones de la misma etapa, con el arnés de un mismo commit, sobre k copias
+# independientes de un proyecto. Para medir la varianza de una etapa (A/A) y comparar arnés contra arnés.
+#
+#   evals/medir/repetir.sh <proyecto> <commit> <etapa>[-N] <k>
+#                          [--ejecutor caja|claude|…] [--modelo m] [--tope-usd x] [--salida dir] [--resultados fichero]
+#
+#   <proyecto>  un proyecto del banco (tests/fixtures/banco/<nombre>) o la ruta de un directorio de proyecto.
+#   <commit>    el commit del arnés que se mide (p. ej. base-medicion-1): se extrae con git archive en un temporal y
+#               corre SU etapa.sh; el repo del arnés no se toca (ni worktrees).
+#   <etapa>     la de etapa.sh; las que llevan FASE, con guion: implementar-2, aceptar-1, huecos-3.
+#
+# Cada repetición:
+# 1. Copia del proyecto en un temporal: con su .git si lo tiene; si no (el banco), un git como el de un proyecto real
+#    (.sdd/, evidencias/ y pipeline-state.json ignorados, como los deja etapa.sh) con un commit y un tag
+#    fase-N-accepted por cada FASE del plan. En su .sdd/hermes/hermes-sdd.json: el ejecutor (caja por defecto), sin
+#    canales ni ejecutores por etapa, y --modelo (modelos.defecto) y --tope-usd (topes.etapa_usd) si se dan.
+# 2. etapa.sh del commit medido sobre esa copia, con HERMES_SDD_HOME propio y desechable (las puertas que abra la
+#    etapa se quedan ahí: ningún canal las ve ni se decide nada) y HERMES_SDD_SIN_KANBAN=1. El ejecutor «aplica» solo
+#    sobre la copia; el proyecto de origen no se toca.
+# 3. Lee la línea nueva de .sdd/hermes/etapas.jsonl de la copia (resultado, coste, turnos, minutos, versiones) y pasa
+#    las comprobaciones duras de la etapa con las herramientas del commit medido:
+#      tareas → sdd lint de tareas · plan → sdd lint --plan · implementar-N → duras_implementar (lib/comun.sh) y
+#      sdd tasks status --require-done · aceptar-N → duras_implementar · las demás: null (sin comprobación dura).
+# 4. Añade una línea por repetición a --resultados (evals/results.jsonl por defecto):
+#    {fecha, medicion:"repetir", proyecto, etapa, fase, rep, k, arnes, resultado, motivo, puerta:{id,tipo}|null,
+#     coste_usd, turnos, minutos, segundos, ejecuciones, versiones:{claude_code, modelo, node, imagen, ejecutor},
+#     duras:{ok, detalle}}
+#    y deja en --salida/rep-<r>/: etapa.json (la línea de etapas.jsonl), salida.txt (stdout y stderr de etapa.sh),
+#    duras.txt y commits.txt (lo que la etapa commiteó en la copia).
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+uso() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "repetir.sh: $*" >&2; exit 2; }
+POS=(); EJ=caja; MODELO=""; TOPE=""; SAL=""; RESULT="$ROOT/evals/results.jsonl"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ejecutor) EJ=${2:-}; shift 2 ;;
+    --modelo) MODELO=${2:-}; shift 2 ;;
+    --tope-usd) TOPE=${2:-}; shift 2 ;;
+    --salida) SAL=${2:-}; shift 2 ;;
+    --resultados) RESULT=${2:-}; shift 2 ;;
+    -h|--help) uso; exit 0 ;;
+    -*) die "argumento desconocido $1" ;;
+    *) POS+=("$1"); shift ;;
+  esac
+done
+[ "${#POS[@]}" = 4 ] || { uso >&2; exit 2; }
+PROY=${POS[0]}; COMMIT=${POS[1]}; ET=${POS[2]}; K=${POS[3]}
+command -v jq >/dev/null || die "necesita jq"
+case "$K" in ''|*[!0-9]*) die "k no es un número: $K" ;; esac
+[ "$K" -ge 1 ] || die "k tiene que ser 1 o más"
+case "$TOPE" in ''|*[0-9]*) ;; *) die "--tope-usd no es un número: $TOPE" ;; esac
+ETAPA=${ET%%-[0-9]*}; FASE=""; [ "$ETAPA" != "$ET" ] && FASE=${ET#"$ETAPA"-}
+case "$FASE" in *[!0-9]*) die "etapa no válida: $ET" ;; esac
+case "$ETAPA" in implementar|aceptar|huecos) [ -n "$FASE" ] || die "$ETAPA lleva FASE: $ETAPA-N" ;; esac
+BANCO="$ROOT/tests/fixtures/banco"
+if [ -d "$BANCO/$PROY" ] && [ "$PROY" = "$(basename "$PROY")" ]; then ORIG="$BANCO/$PROY"
+elif [ -d "$PROY" ]; then ORIG=$(cd "$PROY" && pwd)
+else die "no hay proyecto $PROY (ni en el banco ni como directorio)"; fi
+NOMBRE=$(basename "$ORIG")
+[ -z "$FASE" ] || ls "$ORIG/plan/fases/FASE-$FASE-"*.md >/dev/null 2>&1 || die "$NOMBRE no tiene FASE-$FASE"
+SHA=$(git -C "$ROOT" rev-parse --verify --quiet "$COMMIT^{commit}") || die "no encuentro el commit $COMMIT en $ROOT"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+H="$T/arnes/$SHA"; mkdir -p "$H"   # el directorio se llama como el commit: etapa.sh anota ese nombre como «arnes»
+git -C "$ROOT" archive "$SHA" | tar -x -C "$H" || die "no se pudo extraer el arnés de $SHA"
+[ -f "$H/etapa.sh" ] || die "$COMMIT no es un commit del arnés (falta etapa.sh)"
+SAL=${SAL:-$T/salida}; mkdir -p "$SAL"; SAL=$(cd "$SAL" && pwd)
+mkdir -p "$(dirname "$RESULT")"
+G=(-c user.name=medir -c user.email=medir@localhost -c commit.gpgsign=false -c tag.gpgsign=false)
+REAL_HOME="${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}"
+
+copia() {  # copia <destino>
+  cp -R "$ORIG" "$1" || return 1
+  if [ ! -e "$1/.git" ]; then
+    printf 'pipeline-state.json\n.sdd/\nevidencias/\nnode_modules/\n' >> "$1/.gitignore"
+    ( cd "$1" && git init -q -b main && git add -A && git "${G[@]}" commit -qm "banco $NOMBRE" &&
+      for f in plan/fases/FASE-*.md; do [ -f "$f" ] || continue; n=${f#plan/fases/FASE-}; n=${n%%-*}; git tag "fase-$n-accepted"; done ) || return 1
+  fi
+  mkdir -p "$1/.sdd/hermes"
+  local c="$1/.sdd/hermes/hermes-sdd.json"; [ -s "$c" ] || echo '{}' > "$c"
+  jq --arg e "$EJ" --arg m "$MODELO" --arg t "$TOPE" '.ejecutor = $e | del(.ejecutores, .canales)
+    | if $m != "" then .modelos = {defecto: $m} else . end | if $t != "" then .topes.etapa_usd = ($t | tonumber) else . end' \
+    "$c" > "$c.tmp" && mv "$c.tmp" "$c"
+}
+duras() {  # en la copia; imprime lo que rompe y devuelve 0, o devuelve 2 si la etapa no tiene comprobación dura
+  local SDD="$H/metodo/scripts/sdd.mjs" ROOT="$H"
+  case "$ETAPA" in
+    tareas) node "$SDD" lint --dir task 2>&1 | grep -E ' V-[0-9]+ ' ;;
+    plan) node "$SDD" lint --plan 2>&1 | grep -E ' [A-Z]+-[0-9]+ ' | grep -vi warning ;;
+    implementar|aceptar)
+      ( . "$H/lib/comun.sh" >/dev/null 2>&1; duras_implementar )
+      [ "$ETAPA" = implementar ] && { node "$SDD" tasks status --fase "$FASE" --require-done >/dev/null 2>&1 ||
+        echo "sdd tasks status --fase $FASE --require-done: quedan tareas sin hacer"; } ;;
+    *) return 2 ;;
+  esac
+  return 0
+}
+
+for r in $(seq 1 "$K"); do
+  C="$T/copia-$r"; D="$SAL/rep-$r"; HS="$T/home-$r"; mkdir -p "$D" "$HS"
+  copia "$C" || die "no se pudo preparar la copia $r"
+  # lo que el ejecutor necesita de la instalación (token de la caja en Linux, perfil de modelos), copiado: nada vuelve
+  for f in caja-token sdd.json; do [ -f "$REAL_HOME/$f" ] && cp -p "$REAL_HOME/$f" "$HS/"; done
+  ANTES=$(cat "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | grep -c . || true)
+  HEAD0=$(git -C "$C" rev-parse HEAD)
+  ( cd "$C" && HERMES_SDD_HOME="$HS" HERMES_SDD_SIN_KANBAN=1 bash "$H/etapa.sh" "$C" "$ETAPA" ${FASE:+"$FASE"} ) > "$D/salida.txt" 2>&1
+  OUT=$(grep '^{' "$D/salida.txt" | tail -1); jq -e . >/dev/null 2>&1 <<< "$OUT" || OUT='{}'
+  LINEA=$(tail -n +"$((ANTES + 1))" "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | tail -1)
+  jq -e . >/dev/null 2>&1 <<< "$LINEA" || LINEA='{}'
+  printf '%s\n' "$LINEA" > "$D/etapa.json"
+  git -C "$C" log --oneline "$HEAD0..HEAD" > "$D/commits.txt" 2>/dev/null
+  PID=$(jq -r '.puerta // empty' <<< "$OUT"); [ -n "$PID" ] || PID=$(jq -r '.puerta // empty' <<< "$LINEA")
+  PUERTA=null
+  [ -n "$PID" ] && PUERTA=$(jq -c --arg id "$PID" '{id: $id, tipo: (.tipo // null)}' "$C/.sdd/hermes/puertas/$PID.json" 2>/dev/null ||
+    jq -nc --arg id "$PID" '{id: $id, tipo: null}')
+  DURAS=$(cd "$C" && duras 2>/dev/null); rc=$?
+  printf '%s\n' "$DURAS" > "$D/duras.txt"
+  if [ $rc = 2 ]; then DJ='{"ok":null,"detalle":"sin comprobación dura para esta etapa"}'
+  else DJ=$(jq -nc --arg d "$DURAS" '{ok: ($d == ""), detalle: (if $d == "" then null else $d end)}'); fi
+  jq -nc --argjson l "$LINEA" --argjson o "$OUT" --argjson p "$PUERTA" --argjson d "$DJ" --arg proy "$NOMBRE" --arg et "$ETAPA" \
+    --arg fase "$FASE" --argjson r "$r" --argjson k "$K" --arg sha "$SHA" --arg f "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    {fecha: $f, medicion: "repetir", proyecto: $proy, etapa: $et, fase: (if $fase == "" then null else ($fase | tonumber) end),
+     rep: $r, k: $k, arnes: $sha, resultado: ($l.resultado // $o.outcome // null), motivo: ($l.motivo // $o.reason // null),
+     puerta: $p, coste_usd: ($l.coste_usd // null), turnos: ($l.turnos // null), minutos: ($l.minutos // null),
+     segundos: ($l.segundos // null), ejecuciones: ($l.ejecuciones // []),
+     versiones: {claude_code: ($l.claude_code // null), modelo: ($l.modelo // null), node: ($l.node // null),
+                 imagen: ($l.imagen // null), ejecutor: ($l.ejecutor // null)},
+     duras: $d}' >> "$RESULT" || die "no se pudo escribir en $RESULT"
+  tail -1 "$RESULT"
+done
