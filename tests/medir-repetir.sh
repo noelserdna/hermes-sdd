@@ -33,6 +33,12 @@ jq -se 'all(.[]; (.ejecuciones | length) == 2)' "$R" >/dev/null 2>&1 &&
   ok "copias independientes: la segunda repetición no ve las ejecuciones de la primera" || bad "ejecuciones: $(jq -c .ejecuciones "$R" 2>/dev/null)"
 [ -s "$T/s/rep-1/etapa.json" ] && [ -s "$T/s/rep-2/etapa.json" ] && [ -s "$T/s/rep-2/salida.txt" ] &&
   ok "guarda por repetición la línea de etapas.jsonl y la salida de etapa.sh" || bad "salida: $(ls -R "$T/s" 2>/dev/null | head)"
+# la copia del banco es como un proyecto real: la CLI del método (.claude/sdd) vendida en un commit. Sin ella, la caja la
+# devuelve como fichero nuevo sin commit y la segunda llamada de la etapa (la reparación del lint de tareas) no se puede
+# aplicar: «no se pudieron aplicar los cambios sin commit de la caja» (k=1 real, 2-dic, material-montana11 tareas)
+grep -q 'vendor the method CLI' "$T/s/rep-1/base.txt" 2>/dev/null && [ -f "$T/s/rep-1/pendiente.txt" ] &&
+  ! grep -q '\.claude/' "$T/s/rep-1/pendiente.txt" &&
+  ok "la copia lleva .claude/sdd commiteada y no queda nada de .claude sin commit" || bad "base: $(cat "$T/s/rep-1/base.txt" 2>/dev/null | head -3) · pendiente: $(head -3 "$T/s/rep-1/pendiente.txt" 2>/dev/null)"
 
 # una etapa que termina en puerta: la puerta consta en la línea, pero no llega al HERMES_SDD_HOME de verdad
 bash "$M" material-montana11 HEAD requisitos 1 --ejecutor claude --salida "$T/s2" --resultados "$R" > /dev/null 2>"$T/err2" ||
