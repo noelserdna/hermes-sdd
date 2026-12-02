@@ -27,7 +27,8 @@
 #     coste_usd, turnos, minutos, segundos, ejecuciones, versiones:{claude_code, modelo, node, imagen, ejecutor},
 #     duras:{ok, detalle}}
 #    y deja en --salida/rep-<r>/: etapa.json (la línea de etapas.jsonl), salida.txt (stdout y stderr de etapa.sh),
-#    duras.txt y commits.txt (lo que la etapa commiteó en la copia).
+#    duras.txt, base.txt (la historia de la copia al empezar), commits.txt (lo que la etapa commiteó en la copia),
+#    pendiente.txt (lo que dejó sin commit) y el final del .err de cada ejecución del ejecutor.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 uso() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -76,6 +77,10 @@ copia() {  # copia <destino>
     printf 'pipeline-state.json\n.sdd/\nevidencias/\nnode_modules/\n' >> "$1/.gitignore"
     ( cd "$1" && git init -q -b main && git add -A && git "${G[@]}" commit -qm "banco $NOMBRE" &&
       for f in plan/fases/FASE-*.md; do [ -f "$f" ] || continue; n=${f#plan/fases/FASE-}; n=${n%%-*}; git tag "fase-$n-accepted"; done ) || return 1
+    # la CLI del método vendida y commiteada, como en un proyecto real (practicar.sh): si no, la caja la devuelve como
+    # ficheros nuevos sin commit y la segunda llamada de la etapa ya no se puede aplicar encima
+    bash "$H/metodo/scripts/install-git-hooks.sh" -C "$1" --quiet >/dev/null 2>&1 || return 1
+    ( cd "$1" && git add .claude/sdd && { git diff --cached --quiet || git "${G[@]}" commit -qm "chore(sdd): vendor the method CLI of this harness"; } ) || return 1
   fi
   mkdir -p "$1/.sdd/hermes"
   local c="$1/.sdd/hermes/hermes-sdd.json"; [ -s "$c" ] || echo '{}' > "$c"
@@ -103,13 +108,15 @@ for r in $(seq 1 "$K"); do
   # lo que el ejecutor necesita de la instalación (token de la caja en Linux, perfil de modelos), copiado: nada vuelve
   for f in caja-token sdd.json; do [ -f "$REAL_HOME/$f" ] && cp -p "$REAL_HOME/$f" "$HS/"; done
   ANTES=$(cat "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | grep -c . || true)
-  HEAD0=$(git -C "$C" rev-parse HEAD)
+  HEAD0=$(git -C "$C" rev-parse HEAD); git -C "$C" log --oneline > "$D/base.txt" 2>/dev/null
   ( cd "$C" && HERMES_SDD_HOME="$HS" HERMES_SDD_SIN_KANBAN=1 bash "$H/etapa.sh" "$C" "$ETAPA" ${FASE:+"$FASE"} ) > "$D/salida.txt" 2>&1
   OUT=$(grep '^{' "$D/salida.txt" | tail -1); jq -e . >/dev/null 2>&1 <<< "$OUT" || OUT='{}'
   LINEA=$(tail -n +"$((ANTES + 1))" "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | tail -1)
   jq -e . >/dev/null 2>&1 <<< "$LINEA" || LINEA='{}'
   printf '%s\n' "$LINEA" > "$D/etapa.json"
   git -C "$C" log --oneline "$HEAD0..HEAD" > "$D/commits.txt" 2>/dev/null
+  git -C "$C" status --porcelain > "$D/pendiente.txt" 2>/dev/null
+  for f in "$C"/.sdd/hermes/runs/*.err; do [ -f "$f" ] && tail -c 4000 "$f" > "$D/$(basename "$f")"; done
   PID=$(jq -r '.puerta // empty' <<< "$OUT"); [ -n "$PID" ] || PID=$(jq -r '.puerta // empty' <<< "$LINEA")
   PUERTA=null
   [ -n "$PID" ] && PUERTA=$(jq -c --arg id "$PID" '{id: $id, tipo: (.tipo // null)}' "$C/.sdd/hermes/puertas/$PID.json" 2>/dev/null ||
