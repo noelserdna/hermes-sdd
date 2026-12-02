@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# evals/medir/repetir.sh (M3b): k ejecuciones de una etapa sobre copias independientes de un proyecto del banco, con el
+# arnés de un commit dado, sin tocar el banco ni abrir puertas de verdad. Sin modelo: el ejecutor es claude.sh con
+# evals/fake-claude.sh. Comprueba que cada repetición corre el etapa.sh de ese commit sobre su propia copia, que deja
+# una línea por repetición con sha del arnés, número de repetición, resultado, coste, turnos, minutos, versiones y las
+# comprobaciones duras de la etapa (aquí, el error V-16 real de las tareas de material-montana11), y que la puerta que
+# abriría la etapa se queda en un HERMES_SDD_HOME desechable.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
+M="$ROOT/evals/medir/repetir.sh"
+[ -f "$M" ] || { bad "no existe evals/medir/repetir.sh"; exit 1; }
+git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1 || { echo "SKIP sin git no hay commit que medir"; exit 0; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export TMPDIR="$T/" CLAUDE_BIN="$ROOT/evals/fake-claude.sh" HERMES_SDD_HOME="$T/home-real" SDD_JEV=off
+echo ok > "$T/fake-claude-mode"
+B="$ROOT/tests/fixtures/banco"; ANTES=$(cd "$B" && find . -type f -newer "$M" | wc -l)
+SHA=$(git -C "$ROOT" rev-parse HEAD)
+
+R="$T/r.jsonl"
+bash "$M" material-montana11 HEAD tareas 2 --ejecutor claude --salida "$T/s" --resultados "$R" > "$T/out" 2>"$T/err" ||
+  bad "sale con error: $(tail -3 "$T/err")"
+[ "$(grep -c . "$R" 2>/dev/null)" = 2 ] && ok "una línea por repetición (k=2)" || bad "líneas en resultados: $(cat "$R" 2>/dev/null | head -c 300)"
+jq -se --arg s "$SHA" 'map(.rep) == [1,2] and all(.[]; .medicion == "repetir" and .k == 2 and .arnes == $s and .proyecto == "material-montana11"
+  and .etapa == "tareas" and .fase == null)' "$R" >/dev/null 2>&1 &&
+  ok "cada línea lleva el sha del arnés, su número de repetición y k" || bad "identificación: $(head -1 "$R" 2>/dev/null)"
+jq -se 'all(.[]; .resultado == "failed" and (.motivo | test("V-16")) and .coste_usd == 0.02 and .turnos == 6 and .minutos == 0
+  and (.segundos | type) == "number" and .versiones.ejecutor == "claude" and .versiones.modelo != null and .versiones.node != null)' "$R" >/dev/null 2>&1 &&
+  ok "resultado, coste, turnos, minutos y versiones salen de etapas.jsonl de la copia" || bad "medidas: $(head -1 "$R" 2>/dev/null)"
+jq -se 'all(.[]; .duras.ok == false and (.duras.detalle | test("TASK-FASE-3.md:[0-9]+ V-16")))' "$R" >/dev/null 2>&1 &&
+  ok "comprobaciones duras de la etapa tareas (sdd lint de tareas): el V-16 real del banco" || bad "duras: $(jq -c .duras "$R" 2>/dev/null | head -1)"
+jq -se 'all(.[]; (.ejecuciones | length) == 2)' "$R" >/dev/null 2>&1 &&
+  ok "copias independientes: la segunda repetición no ve las ejecuciones de la primera" || bad "ejecuciones: $(jq -c .ejecuciones "$R" 2>/dev/null)"
+[ -s "$T/s/rep-1/etapa.json" ] && [ -s "$T/s/rep-2/etapa.json" ] && [ -s "$T/s/rep-2/salida.txt" ] &&
+  ok "guarda por repetición la línea de etapas.jsonl y la salida de etapa.sh" || bad "salida: $(ls -R "$T/s" 2>/dev/null | head)"
+
+# una etapa que termina en puerta: la puerta consta en la línea, pero no llega al HERMES_SDD_HOME de verdad
+bash "$M" material-montana11 HEAD requisitos 1 --ejecutor claude --salida "$T/s2" --resultados "$R" > /dev/null 2>"$T/err2" ||
+  bad "requisitos sale con error: $(tail -3 "$T/err2")"
+L=$(tail -1 "$R")
+jq -e '.etapa == "requisitos" and .resultado == "done" and .rep == 1 and .k == 1 and .puerta.tipo == "requisitos" and (.puerta.id | length) > 0' <<< "$L" >/dev/null 2>&1 &&
+  ok "la puerta que abriría la etapa consta con su tipo" || bad "requisitos: $L"
+[ -z "$(ls -A "$HERMES_SDD_HOME" 2>/dev/null)" ] && ok "nada en el HERMES_SDD_HOME de verdad (ninguna puerta abierta)" || bad "escribió en el HERMES_SDD_HOME real: $(ls -R "$HERMES_SDD_HOME" | head)"
+
+bash "$M" material-montana11 HEAD tareas 0 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta k=0" || ok "rechaza k=0"
+bash "$M" material-montana99 HEAD tareas 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta un proyecto que no existe" || ok "rechaza un proyecto que no existe"
+bash "$M" material-montana11 no-es-un-commit tareas 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta un commit que no existe" || ok "rechaza un commit que no existe"
+bash "$M" material-montana11 HEAD implementar 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta implementar sin FASE" || ok "implementar sin FASE (implementar-N): rechazado"
+[ ! -s "$T/x.jsonl" ] && ok "los rechazos no escriben resultados" || bad "un rechazo escribió en resultados"
+[ "$(cd "$B" && find . -type f -newer "$M" | wc -l)" = "$ANTES" ] && ok "el banco no se toca" || bad "algo escribió en el banco"
+[ -z "$(git -C "$ROOT" worktree list | sed 1d)" ] && ok "no deja worktrees en el repo del arnés" || bad "worktrees: $(git -C "$ROOT" worktree list)"
+exit $fail
