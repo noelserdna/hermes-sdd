@@ -65,6 +65,12 @@ jq -se '(map(select(.etapa == "requisitos")) | all(.[]; (.ejecuciones | length) 
 { cat "$T/s3/rep-1/1-requisitos/commits.txt" "$T/s3/rep-1/1-requisitos/base.txt"; } 2>/dev/null | cmp -s - "$T/s3/rep-1/2-tareas/base.txt" &&
   [ "$(cat "$T/s3/rep-1/2-tareas/etapas-antes.txt" 2>/dev/null)" = "$(( $(cat "$T/s3/rep-1/1-requisitos/etapas-antes.txt" 2>/dev/null || echo -9) + 1 ))" ] &&
   ok "la etapa siguiente corre sobre la misma copia que la anterior" || bad "cadena, copia: $(ls -R "$T/s3/rep-1" 2>/dev/null | tr '\n' ' ' | head -c 300)"
+# lo que deja cada etapa en la copia (veredictos, impugnaciones, JUnit, fidelidad, puertas) se guarda: la copia se
+# borra al terminar y sin esto un A/A de aceptar no puede comparar veredictos (M4, repetición 1 de montana11 F2)
+for d in "$T/s3/rep-1/1-requisitos" "$T/s3/rep-2/2-tareas" "$T/s/rep-1"; do
+  tar -tzf "$d/estado.tgz" 2>/dev/null | grep -qx '\.sdd/hermes/etapas\.jsonl' && tar -tzf "$d/estado.tgz" | grep -q '^acceptance/' || { bad "estado: $d/estado.tgz no lleva .sdd/hermes/etapas.jsonl ni acceptance/"; continue; }
+  ok "guarda el estado de la copia al acabar la etapa ($(basename "$(dirname "$d")")/$(basename "$d"))"
+done
 bash "$M" material-montana11 HEAD tareas,implementar 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta implementar sin FASE en una cadena" || ok "cadena con implementar sin FASE: rechazada"
 
 bash "$M" material-montana11 HEAD tareas 0 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta k=0" || ok "rechaza k=0"
