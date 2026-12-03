@@ -48,6 +48,24 @@ jq -e '.etapa == "requisitos" and .resultado == "done" and .rep == 1 and .k == 1
   ok "la puerta que abriría la etapa consta con su tipo" || bad "requisitos: $L"
 [ -z "$(ls -A "$HERMES_SDD_HOME" 2>/dev/null)" ] && ok "nada en el HERMES_SDD_HOME de verdad (ninguna puerta abierta)" || bad "escribió en el HERMES_SDD_HOME real: $(ls -R "$HERMES_SDD_HOME" | head)"
 
+# M4 (A/A de implementar + aceptar de una FASE): varias etapas encadenadas sobre la MISMA copia en cada repetición,
+# en orden, una línea por etapa; la siguiente solo corre si la anterior terminó «done» (como en el pipeline)
+R3="$T/r3.jsonl"
+bash "$M" material-montana11 HEAD requisitos,tareas,plan 2 --ejecutor claude --salida "$T/s3" --resultados "$R3" > /dev/null 2>"$T/err3" ||
+  bad "cadena sale con error: $(tail -3 "$T/err3")"
+jq -se 'map([.rep, .paso, .etapa, .resultado]) == [[1,1,"requisitos","done"],[1,2,"tareas","failed"],[2,1,"requisitos","done"],[2,2,"tareas","failed"]]
+  and all(.[]; .k == 2 and .cadena == "requisitos,tareas,plan")' "$R3" >/dev/null 2>&1 &&
+  ok "cadena: una línea por etapa y repetición, en orden; tras un «failed» no corre la siguiente" ||
+  bad "cadena: $(jq -c '[.rep, .paso, .etapa, .resultado, .cadena]' "$R3" 2>/dev/null | tr '\n' ' ')"
+jq -se 'all(.[]; (.ejecuciones | length) == 1) and (map(select(.etapa == "tareas")) | all(.[]; .motivo | test("V-16")))' "$R3" >/dev/null 2>&1 &&
+  ok "cada línea de la cadena es la de su etapa (no la de la anterior)" || bad "cadena, ejecuciones: $(jq -c '[.etapa, (.ejecuciones|length), .motivo]' "$R3" 2>/dev/null | tr '\n' ' ')"
+# la misma copia: la segunda etapa empieza donde dejó la primera (su base es la de la primera más lo que commiteó, y
+# su etapas.jsonl ya trae la línea de la primera)
+{ cat "$T/s3/rep-1/1-requisitos/commits.txt" "$T/s3/rep-1/1-requisitos/base.txt"; } 2>/dev/null | cmp -s - "$T/s3/rep-1/2-tareas/base.txt" &&
+  [ "$(cat "$T/s3/rep-1/2-tareas/etapas-antes.txt" 2>/dev/null)" = "$(( $(cat "$T/s3/rep-1/1-requisitos/etapas-antes.txt" 2>/dev/null || echo -9) + 1 ))" ] &&
+  ok "la etapa siguiente corre sobre la misma copia que la anterior" || bad "cadena, copia: $(ls -R "$T/s3/rep-1" 2>/dev/null | tr '\n' ' ' | head -c 300)"
+bash "$M" material-montana11 HEAD tareas,implementar 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta implementar sin FASE en una cadena" || ok "cadena con implementar sin FASE: rechazada"
+
 bash "$M" material-montana11 HEAD tareas 0 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta k=0" || ok "rechaza k=0"
 bash "$M" material-montana99 HEAD tareas 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta un proyecto que no existe" || ok "rechaza un proyecto que no existe"
 bash "$M" material-montana11 no-es-un-commit tareas 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta un commit que no existe" || ok "rechaza un commit que no existe"
