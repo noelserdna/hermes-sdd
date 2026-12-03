@@ -31,8 +31,8 @@
 #    (una por etapa de la cadena; paso = su lugar en ella) y deja en --salida/rep-<r>/ (en una cadena de varias,
 #    en rep-<r>/<paso>-<etapa>/): etapa.json (la línea de etapas.jsonl), salida.txt (stdout y stderr de etapa.sh),
 #    duras.txt, base.txt (la historia de la copia al empezar), commits.txt (lo que la etapa commiteó en la copia),
-#    pendiente.txt (lo que dejó sin commit), etapas-antes.txt (líneas de etapas.jsonl al empezar) y el final del .err
-#    de cada ejecución del ejecutor.
+#    pendiente.txt (lo que dejó sin commit), etapas-antes.txt (líneas de etapas.jsonl al empezar), estado.tgz (.sdd/
+#    sin runs/ y acceptance/ al acabar: veredictos, impugnaciones, JUnit) y el final del .err de cada ejecución.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 uso() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -131,6 +131,8 @@ for r in $(seq 1 "$K"); do
   git -C "$C" log --oneline "$HEAD0..HEAD" > "$D/commits.txt" 2>/dev/null
   git -C "$C" status --porcelain > "$D/pendiente.txt" 2>/dev/null
   for f in "$C"/.sdd/hermes/runs/*.err; do [ -f "$f" ] && tail -c 4000 "$f" > "$D/$(basename "$f")"; done
+  # lo que dejó la etapa (veredictos, impugnaciones, JUnit, fidelidad, puertas): la copia se borra al terminar
+  ( cd "$C" && tar -czf "$D/estado.tgz" --exclude '.sdd/hermes/runs' .sdd $(ls -d acceptance 2>/dev/null) ) 2>/dev/null || true
   PID=$(jq -r '.puerta // empty' <<< "$OUT"); [ -n "$PID" ] || PID=$(jq -r '.puerta // empty' <<< "$LINEA")
   PUERTA=null
   [ -n "$PID" ] && PUERTA=$(jq -c --arg id "$PID" '{id: $id, tipo: (.tipo // null)}' "$C/.sdd/hermes/puertas/$PID.json" 2>/dev/null ||
