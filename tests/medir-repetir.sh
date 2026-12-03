@@ -57,7 +57,8 @@ jq -se 'map([.rep, .paso, .etapa, .resultado]) == [[1,1,"requisitos","done"],[1,
   and all(.[]; .k == 2 and .cadena == "requisitos,tareas,plan")' "$R3" >/dev/null 2>&1 &&
   ok "cadena: una línea por etapa y repetición, en orden; tras un «failed» no corre la siguiente" ||
   bad "cadena: $(jq -c '[.rep, .paso, .etapa, .resultado, .cadena]' "$R3" 2>/dev/null | tr '\n' ' ')"
-jq -se 'all(.[]; (.ejecuciones | length) == 1) and (map(select(.etapa == "tareas")) | all(.[]; .motivo | test("V-16")))' "$R3" >/dev/null 2>&1 &&
+jq -se '(map(select(.etapa == "requisitos")) | all(.[]; (.ejecuciones | length) == 0 and (.motivo | test("ya escritos"))))
+  and (map(select(.etapa == "tareas")) | all(.[]; (.ejecuciones | length) == 2 and (.motivo | test("V-16"))))' "$R3" >/dev/null 2>&1 &&
   ok "cada línea de la cadena es la de su etapa (no la de la anterior)" || bad "cadena, ejecuciones: $(jq -c '[.etapa, (.ejecuciones|length), .motivo]' "$R3" 2>/dev/null | tr '\n' ' ')"
 # la misma copia: la segunda etapa empieza donde dejó la primera (su base es la de la primera más lo que commiteó, y
 # su etapas.jsonl ya trae la línea de la primera)

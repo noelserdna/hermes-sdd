@@ -2,13 +2,15 @@
 # REPETIR UNA ETAPA (M3b): k ejecuciones de la misma etapa, con el arnés de un mismo commit, sobre k copias
 # independientes de un proyecto. Para medir la varianza de una etapa (A/A) y comparar arnés contra arnés.
 #
-#   evals/medir/repetir.sh <proyecto> <commit> <etapa>[-N] <k>
+#   evals/medir/repetir.sh <proyecto> <commit> <etapa>[-N][,<etapa>[-N]…] <k>
 #                          [--ejecutor caja|claude|…] [--modelo m] [--tope-usd x] [--salida dir] [--resultados fichero]
 #
 #   <proyecto>  un proyecto del banco (tests/fixtures/banco/<nombre>) o la ruta de un directorio de proyecto.
 #   <commit>    el commit del arnés que se mide (p. ej. base-medicion-1): se extrae con git archive en un temporal y
 #               corre SU etapa.sh; el repo del arnés no se toca (ni worktrees).
-#   <etapa>     la de etapa.sh; las que llevan FASE, con guion: implementar-2, aceptar-1, huecos-3.
+#   <etapa>     la de etapa.sh; las que llevan FASE, con guion: implementar-2, aceptar-1, huecos-3. Varias separadas
+#               por comas (implementar-2,aceptar-2) forman una cadena: en cada repetición corren en orden sobre la
+#               MISMA copia, y la siguiente solo si la anterior terminó «done» (como en el pipeline).
 #
 # Cada repetición:
 # 1. Copia del proyecto en un temporal: con su .git si lo tiene; si no (el banco), un git como el de un proyecto real
@@ -23,12 +25,14 @@
 #      tareas → sdd lint de tareas · plan → sdd lint --plan · implementar-N → duras_implementar (lib/comun.sh) y
 #      sdd tasks status --require-done · aceptar-N → duras_implementar · las demás: null (sin comprobación dura).
 # 4. Añade una línea por repetición a --resultados (evals/results.jsonl por defecto):
-#    {fecha, medicion:"repetir", proyecto, etapa, fase, rep, k, arnes, resultado, motivo, puerta:{id,tipo}|null,
+#    {fecha, medicion:"repetir", proyecto, etapa, fase, rep, k, paso, cadena, arnes, resultado, motivo, puerta:{id,tipo}|null,
 #     coste_usd, turnos, minutos, segundos, ejecuciones, versiones:{claude_code, modelo, node, imagen, ejecutor},
 #     duras:{ok, detalle}}
-#    y deja en --salida/rep-<r>/: etapa.json (la línea de etapas.jsonl), salida.txt (stdout y stderr de etapa.sh),
+#    (una por etapa de la cadena; paso = su lugar en ella) y deja en --salida/rep-<r>/ (en una cadena de varias,
+#    en rep-<r>/<paso>-<etapa>/): etapa.json (la línea de etapas.jsonl), salida.txt (stdout y stderr de etapa.sh),
 #    duras.txt, base.txt (la historia de la copia al empezar), commits.txt (lo que la etapa commiteó en la copia),
-#    pendiente.txt (lo que dejó sin commit) y el final del .err de cada ejecución del ejecutor.
+#    pendiente.txt (lo que dejó sin commit), etapas-antes.txt (líneas de etapas.jsonl al empezar) y el final del .err
+#    de cada ejecución del ejecutor.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 uso() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -52,15 +56,20 @@ command -v jq >/dev/null || die "necesita jq"
 case "$K" in ''|*[!0-9]*) die "k no es un número: $K" ;; esac
 [ "$K" -ge 1 ] || die "k tiene que ser 1 o más"
 case "$TOPE" in ''|*[0-9]*) ;; *) die "--tope-usd no es un número: $TOPE" ;; esac
-ETAPA=${ET%%-[0-9]*}; FASE=""; [ "$ETAPA" != "$ET" ] && FASE=${ET#"$ETAPA"-}
-case "$FASE" in *[!0-9]*) die "etapa no válida: $ET" ;; esac
-case "$ETAPA" in implementar|aceptar|huecos) [ -n "$FASE" ] || die "$ETAPA lleva FASE: $ETAPA-N" ;; esac
+IFS=, read -r -a PASOS <<< "$ET"; [ "${#PASOS[@]}" -ge 1 ] || die "falta la etapa"
+separa() {  # separa <etapa>[-N] → ETAPA y FASE
+  ETAPA=${1%%-[0-9]*}; FASE=""; [ "$ETAPA" != "$1" ] && FASE=${1#"$ETAPA"-}
+  case "$FASE" in *[!0-9]*) die "etapa no válida: $1" ;; esac
+  [ -n "$ETAPA" ] || die "etapa no válida: $1"
+  case "$ETAPA" in implementar|aceptar|huecos) [ -n "$FASE" ] || die "$ETAPA lleva FASE: $ETAPA-N" ;; esac
+}
+for p in "${PASOS[@]}"; do separa "$p"; done
 BANCO="$ROOT/tests/fixtures/banco"
 if [ -d "$BANCO/$PROY" ] && [ "$PROY" = "$(basename "$PROY")" ]; then ORIG="$BANCO/$PROY"
 elif [ -d "$PROY" ]; then ORIG=$(cd "$PROY" && pwd)
 else die "no hay proyecto $PROY (ni en el banco ni como directorio)"; fi
 NOMBRE=$(basename "$ORIG")
-[ -z "$FASE" ] || ls "$ORIG/plan/fases/FASE-$FASE-"*.md >/dev/null 2>&1 || die "$NOMBRE no tiene FASE-$FASE"
+for p in "${PASOS[@]}"; do separa "$p"; [ -z "$FASE" ] || ls "$ORIG/plan/fases/FASE-$FASE-"*.md >/dev/null 2>&1 || die "$NOMBRE no tiene FASE-$FASE"; done
 SHA=$(git -C "$ROOT" rev-parse --verify --quiet "$COMMIT^{commit}") || die "no encuentro el commit $COMMIT en $ROOT"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 H="$T/arnes/$SHA"; mkdir -p "$H"   # el directorio se llama como el commit: etapa.sh anota ese nombre como «arnes»
@@ -103,11 +112,16 @@ duras() {  # en la copia; imprime lo que rompe y devuelve 0, o devuelve 2 si la 
 }
 
 for r in $(seq 1 "$K"); do
-  C="$T/copia-$r"; D="$SAL/rep-$r"; HS="$T/home-$r"; mkdir -p "$D" "$HS"
+  C="$T/copia-$r"; HS="$T/home-$r"; mkdir -p "$HS"
   copia "$C" || die "no se pudo preparar la copia $r"
   # lo que el ejecutor necesita de la instalación (token de la caja en Linux, perfil de modelos), copiado: nada vuelve
   for f in caja-token sdd.json; do [ -f "$REAL_HOME/$f" ] && cp -p "$REAL_HOME/$f" "$HS/"; done
-  ANTES=$(cat "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | grep -c . || true)
+  n=0
+  for p in "${PASOS[@]}"; do
+  n=$((n + 1)); separa "$p"
+  D="$SAL/rep-$r"; [ "${#PASOS[@]}" -gt 1 ] && D="$D/$n-$p"; mkdir -p "$D"
+  rm -f "$C"/.sdd/hermes/runs/*.err 2>/dev/null
+  ANTES=$(cat "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | grep -c . || true); echo "$ANTES" > "$D/etapas-antes.txt"
   HEAD0=$(git -C "$C" rev-parse HEAD); git -C "$C" log --oneline > "$D/base.txt" 2>/dev/null
   ( cd "$C" && HERMES_SDD_HOME="$HS" HERMES_SDD_SIN_KANBAN=1 bash "$H/etapa.sh" "$C" "$ETAPA" ${FASE:+"$FASE"} ) > "$D/salida.txt" 2>&1
   OUT=$(grep '^{' "$D/salida.txt" | tail -1); jq -e . >/dev/null 2>&1 <<< "$OUT" || OUT='{}'
@@ -125,14 +139,17 @@ for r in $(seq 1 "$K"); do
   printf '%s\n' "$DURAS" > "$D/duras.txt"
   if [ $rc = 2 ]; then DJ='{"ok":null,"detalle":"sin comprobación dura para esta etapa"}'
   else DJ=$(jq -nc --arg d "$DURAS" '{ok: ($d == ""), detalle: (if $d == "" then null else $d end)}'); fi
-  jq -nc --argjson l "$LINEA" --argjson o "$OUT" --argjson p "$PUERTA" --argjson d "$DJ" --arg proy "$NOMBRE" --arg et "$ETAPA" \
-    --arg fase "$FASE" --argjson r "$r" --argjson k "$K" --arg sha "$SHA" --arg f "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+  L=$(jq -nc --argjson l "$LINEA" --argjson o "$OUT" --argjson p "$PUERTA" --argjson d "$DJ" --arg proy "$NOMBRE" --arg et "$ETAPA" \
+    --arg fase "$FASE" --argjson r "$r" --argjson k "$K" --argjson paso "$n" --arg cad "$ET" --arg sha "$SHA" --arg f "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {fecha: $f, medicion: "repetir", proyecto: $proy, etapa: $et, fase: (if $fase == "" then null else ($fase | tonumber) end),
-     rep: $r, k: $k, arnes: $sha, resultado: ($l.resultado // $o.outcome // null), motivo: ($l.motivo // $o.reason // null),
+     rep: $r, k: $k, paso: $paso, cadena: $cad, arnes: $sha, resultado: ($l.resultado // $o.outcome // null), motivo: ($l.motivo // $o.reason // null),
      puerta: $p, coste_usd: ($l.coste_usd // null), turnos: ($l.turnos // null), minutos: ($l.minutos // null),
      segundos: ($l.segundos // null), ejecuciones: ($l.ejecuciones // []),
      versiones: {claude_code: ($l.claude_code // null), modelo: ($l.modelo // null), node: ($l.node // null),
                  imagen: ($l.imagen // null), ejecutor: ($l.ejecutor // null)},
-     duras: $d}' >> "$RESULT" || die "no se pudo escribir en $RESULT"
-  tail -1 "$RESULT"
+     duras: $d}') || die "no se pudo componer la línea de la repetición $r ($p)"
+  printf '%s\n' "$L" >> "$RESULT" || die "no se pudo escribir en $RESULT"
+  printf '%s\n' "$L"
+  [ "$(jq -r .resultado <<< "$L")" = done ] || break   # como el pipeline: tras un fallo no corre la siguiente etapa
+  done
 done
