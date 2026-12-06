@@ -24,5 +24,10 @@ chmod +x "$T/bin/hermes"
 o=$(PATH="$T/bin:$PATH" HERMES_AGENT_DIR="$T/src" bash "$ROOT/lib/comprobar-hermes.sh"); rc=$?
 [ $rc = 1 ] && echo "$o" | grep -q '^FALTA kanban create --initial-status' && echo "$o" | grep -q '^FALTA web_server' \
   && ok "un Hermes sin --initial-status ni la identidad del panel: lo dice y sale 1" || bad "falso: $rc $o"
+# la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
+P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
+read -r pv pc < <(grep -E '^v[0-9]' "$P")
+[ "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)" = "$pv $pc" ] \
+  && ok "la versión probada es la de producción ($pv ${pc:0:8})" || bad "probada «$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)», en hermes-win corre «$pv $pc»"
 grep -q '^requires_hermes: ">=0.23"' "$ROOT/plugin/hermes-sdd/plugin.yaml" && ok "plugin.yaml declara la versión mínima de Hermes" || bad "requires_hermes"
 exit $fail
