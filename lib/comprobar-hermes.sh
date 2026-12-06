@@ -7,10 +7,11 @@
 #   lib/comprobar-hermes.sh [--plugin <dir>]
 #   lib/comprobar-hermes.sh --probada      versión y commit de Hermes con los que se ha probado el arnés (el CI instala esa)
 set -uo pipefail
-# La versión probada: la que corre el arnés en el Mac desde el 10-nov y con la que pasó la batería. Al subirla, que sea
-# tras una batería en verde con la nueva (el CI la instala por este commit, no por el tag, que podría moverse).
-HERMES_PROBADA=v0.23.1
-HERMES_PROBADA_COMMIT=3b421578588243f920886e6fe79a6faa87ea026e
+# La versión probada: la que corre el arnés en producción (hermes-win, v0.23.3 ya el 27-nov; antes, v0.23.1 en el Mac) y con
+# la que pasó la batería. Al subirla, que sea tras una batería en verde con la nueva (el CI la instala por este commit,
+# no por el tag, que podría moverse) y con tests/fixtures/banco/produccion/hermes-win.txt al día (tests/hermes-interno.sh).
+HERMES_PROBADA=v0.23.3
+HERMES_PROBADA_COMMIT=caafe5389ae585ef77387a962aee05b1bcf17029
 [ "${1:-}" = --probada ] && { echo "$HERMES_PROBADA $HERMES_PROBADA_COMMIT"; exit 0; }
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)/plugin/hermes-sdd"
 [ "${1:-}" = --plugin ] && PLUGIN=$2
