@@ -156,4 +156,15 @@ L=$(git show entrega-1:acceptance/blockers.jsonl 2>/dev/null)
   && ok "C1-firma: ⚠️ asumir en la entrega firma sus $N1 BLOCKER (FASE-1) en el tag entrega-1: 0 sin decisión" || bad "C1-firma: asumo en la entrega: $rc $out"
 cd "$ROOT"
 
+# ── C1-contador: la medida del encargo, «BLOCKER sin decisión en el tag de entrega» (evals/medir/contadores.sh).
+# montana8 real (su feedback en entrega-1): 18; el proyecto de arriba, entregado con ⚠️ asumo firmado: 0
+M8G="$T/m8g"; mkdir -p "$M8G/.sdd" && cp -R "$M8/feedback" "$M8G/" && ( cd "$M8G" && git init -q -b main && git config user.email t@t \
+  && git config user.name t && git config commit.gpgsign false && git add feedback && git commit -qm entrega && git tag entrega-1 )
+C=$(bash "$ROOT/evals/medir/contadores.sh" --json --indice "" "$M8G" "$R" 2>&1)
+jq -e '(.proyectos[] | select(.proyecto == "m8g") | .blocker.entregas[0].sin_decision) == 18
+       and (.proyectos[] | select(.proyecto == "repo") | .blocker.entregas | map(.sin_decision) | last) == 0
+       and .totales.blocker_sin_decision_en_entrega == 18' <<< "$C" >/dev/null 2>&1 \
+  && ok "C1-contador: BLOCKER sin decisión en el tag de entrega: montana8 18, el entregado con ⚠️ asumo 0" \
+  || bad "C1-contador: $(jq -c '[.proyectos[] | {proyecto, e: .blocker.entregas}], .totales.blocker_sin_decision_en_entrega' <<< "$C" 2>&1 | head -c 400)"
+
 exit $fail
