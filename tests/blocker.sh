@@ -104,4 +104,56 @@ jq -e '[.[].verbo] == ["ver","asumo","rechazo"] and (.[1].texto == true) and (.[
 [ "$(trans_campo fase asumo como)" = acepto ] && [ "$(trans_campo entrega asumo como)" = acepto ] && [ "$(trans_campo fase asumo texto)" = true ] \
   && [ -n "$(trans_campo entrega asumo persona)" ] && ok "C1-puerta: «asumo» en la tabla de transiciones (fase y entrega: como acepto, con texto, solo persona)" || bad "C1-puerta: sin «asumo» en lib/transiciones.json"
 
+# ── C1-firma: el notario no firma una aceptación con BLOCKER abiertos sin decisión: ✅ a secas se rechaza; ⚠️ asumo o
+# 🟡 eximo (persona, con motivo) dejan cada uno firmado en acceptance/blockers.jsonl antes del tag, y desde ahí ya no
+# salen como abiertos; ❌ rechazar los pasa a la implementación que rehace la FASE
+cd "$R"
+ssh-keygen -q -t ed25519 -N "" -C notario-prueba -f "$T/notario"
+echo "{\"clave_notario\": \"$T/notario\"}" > "$HERMES_SDD_HOME/sdd.json"
+echo '{"andres": {"nombre": "Andrés León", "rol": "Cliente", "canales": {"telegram": "111"}}}' > "$HERMES_SDD_HOME/aprobadores.json"
+ahora() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+pta() {  # pta <id> <tipo> <fase> <opciones-json>: una puerta como la de puerta.sh, con los BLOCKER abiertos de ahora
+  mkdir -p .sdd/hermes/puertas; rm -f "$HERMES_SDD_HOME/puertas/$1.json"
+  jq -n --arg t "$2" --arg f "$3" --arg s "$(git rev-parse HEAD)" --argjson o "$4" \
+    --argjson b "$(python3 "$TX" blockers "$R" $([ "$2" = fase ] && echo "$3") | jq -c '[.[] | {id, fase, fichero, linea, titulo, frase, estado}]')" \
+    '{tipo:$t, fase:$f, tablero:"", tarjeta:"", sha:$s, creada:"2000-01-01T00:00:00Z", opciones:$o, bloqueo:true} + (if ($b | length) > 0 then {blockers:$b} else {} end)' > ".sdd/hermes/puertas/$1.json"; }
+dec() {  # dec <id> <verbo> [texto] [canal]
+  mkdir -p .sdd/hermes/decisiones; local c=${4:-telegram} p=andres i=111; [ "$c" = jev ] && { p=jev; i=x; }
+  jq -n --arg v "$2" --arg x "${3:-}" --arg a "$(ahora)" --arg c "$c" --arg p "$p" --arg i "$i" \
+    '{verbo:$v, texto:$x, actor:{persona:$p, canal:$c, id:$i}, prueba:{msg:"42"}, at:$a}' > ".sdd/hermes/decisiones/$1.json"
+  local f="$HERMES_SDD_HOME/puertas/$1.json"; cp ".sdd/hermes/puertas/$1.json" "$f"
+  jq --slurpfile d ".sdd/hermes/decisiones/$1.json" --arg r "$R" '.repo = $r | .estado = "decidida" | .decision = $d[0]' "$f" > "$f.t" && mv "$f.t" "$f"
+  out=$(bash "$ROOT/firmar.sh" "$R" "$1" 2>&1); rc=$?; }
+FASEOP='[{"verbo":"ver","etiqueta":"▶","paso":1},{"verbo":"eximo","etiqueta":"🟡","texto":true,"paso":2},{"verbo":"acepto","etiqueta":"✅","paso":2},{"verbo":"rechazo","etiqueta":"❌","texto":true,"paso":2}]'
+git commit -q --allow-empty -m "test: antes de la demo"; sleep 1
+mkdir -p evidencias/FASE-0; head -c 2000 /dev/urandom > evidencias/FASE-0/FASE-0-demo.mp4   # sin versionar, como las evidencias
+pta b1 fase 0 "$FASEOP"; dec b1 acepto
+[ $rc -ne 0 ] && echo "$out" | grep -q "BLOCKER" && [ ! -s acceptance/blockers.jsonl ] \
+  && ok "C1-firma: ✅ a secas en una puerta con BLOCKER abiertos → rechazado, sin registrar nada" || bad "C1-firma: acepto con BLOCKER: $rc $out"
+pta b2 fase 0 "$FASEOP"; dec b2 rechazo "arreglad el token de login"
+[ $rc -eq 0 ] && grep -qF "IF-0-006" .sdd/hermes/feedback/implementar-0.txt 2>/dev/null && grep -qF "feedback/IMPL-FEEDBACK-FASE-0.md:134" .sdd/hermes/feedback/implementar-0.txt \
+  && ok "C1-firma: ❌ rechazar pasa los BLOCKER abiertos a la implementación que rehace la FASE" || bad "C1-firma: rechazo sin BLOCKER en el feedback: $rc $out $(cat .sdd/hermes/feedback/implementar-0.txt 2>&1 | tail -3)"
+N7=$(python3 "$TX" blockers "$R" 0 | jq length)
+sleep 1; touch evidencias/FASE-0/FASE-0-demo.mp4   # el rechazo commiteó el diario: la demo, posterior
+pta b3 fase 0 "$FASEOP"; dec b3 eximo "el token se arregla en la FASE-1; la demo no lo usa"
+L=$(git show fase-0-accepted:acceptance/blockers.jsonl 2>/dev/null)
+[ $rc -eq 0 ] && [ "$(printf '%s\n' "$L" | grep -c .)" = "$N7" ] \
+  && printf '%s\n' "$L" | jq -se 'all(.[]; .decision == "asumido" and .puerta == "b3" and .por == "Andrés León" and (.motivo | test("FASE-1")) and (.fichero | startswith("feedback/"))) and any(.[]; .id == "IF-0-006" and .linea == 134)' >/dev/null \
+  && [ "$(python3 "$TX" blockers "$R" 0 | jq length)" = 0 ] \
+  && ok "C1-firma: 🟡 eximir firma los $N7 BLOCKER de la FASE-0 en acceptance/blockers.jsonl, dentro del tag fase-0-accepted, y ya no salen abiertos" \
+  || bad "C1-firma: eximo: $rc $out | $(printf '%s' "$L" | head -2)"
+# la entrega: los de la FASE-1 de montana7 siguen abiertos; ⚠️ asumo de Jev no vale, sin motivo no vale, con motivo se firma
+cp "$BANCO/feedback/material-montana7/IMPL-FEEDBACK-FASE-1.md" feedback/; git add feedback && git commit -qm "docs(feedback): FASE-1"; sleep 1; touch evidencias/FASE-0/FASE-0-demo.mp4
+ENTOP='[{"verbo":"asumo","etiqueta":"⚠️","texto":true},{"verbo":"rechazo","etiqueta":"❌","texto":true}]'
+pta b4 entrega "" "$ENTOP"; dec b4 asumo "lo asumo" jev
+[ $rc -ne 0 ] && echo "$out" | grep -q "no Jev" && ok "C1-firma: ⚠️ asumir BLOCKER no lo firma Jev" || bad "C1-firma: Jev asume: $rc $out"
+pta b5 entrega "" "$ENTOP"; dec b5 asumo ""
+[ $rc -ne 0 ] && ok "C1-firma: ⚠️ asumir sin motivo → rechazado" || bad "C1-firma: asumo sin texto: $out"
+pta b6 entrega "" "$ENTOP"; N1=$(jq '.blockers | length' .sdd/hermes/puertas/b6.json); dec b6 asumo "son de robustez y no tocan los datos del cliente"
+L=$(git show entrega-1:acceptance/blockers.jsonl 2>/dev/null)
+[ $rc -eq 0 ] && [ "$N1" -gt 0 ] && [ "$(printf '%s\n' "$L" | jq -s '[.[] | select(.puerta == "b6")] | length')" = "$N1" ] \
+  && [ "$(python3 "$TX" blockers "$R" | jq length)" = 0 ] && git log -1 --format=%B entrega-1 | grep -q "Gate-Id: b6" \
+  && ok "C1-firma: ⚠️ asumir en la entrega firma sus $N1 BLOCKER (FASE-1) en el tag entrega-1: 0 sin decisión" || bad "C1-firma: asumo en la entrega: $rc $out"
+cd "$ROOT"
+
 exit $fail
