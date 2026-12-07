@@ -106,7 +106,10 @@ J=$(bash "$C" --json --indice "$T/indice" "$T/proyectos" 2>&1); P=$(jq -c '.proy
 ver() { jq -e "$2" <<< "$P" >/dev/null 2>&1 && ok "$1" || bad "$1: $(jq -c "$3" <<< "$P" 2>/dev/null || echo "$J" | head -3)"; }
 ver "criterios totales y Must, sin los requisitos retirados" '.proyecto == "mini" and .criterios == {total: 6, must: 3}' .criterios
 ver "veredictos al entregar, y los de los Must" '.veredictos.VERIFIED == 1 and .veredictos.FAILING == 1 and .veredictos.MISSING == 1 and .veredictos.WAIVED == 0 and .veredictos.must == {VERIFIED: 1, FAILING: 1, MISSING: 0, WAIVED: 0}' .veredictos
-ver "BLOCKER abiertos en el commit de cada entrega, en todos los formatos vistos" '.blocker.entregas == [{tag: "entrega-1", abiertos: 5, sin_estado: 2}, {tag: "entrega-2", abiertos: 0, sin_estado: 2}]' .blocker
+ver "BLOCKER abiertos en el commit de cada entrega, en todos los formatos vistos" '.blocker.entregas | map(del(.sin_decision)) == [{tag: "entrega-1", abiertos: 5, sin_estado: 2}, {tag: "entrega-2", abiertos: 0, sin_estado: 2}]' .blocker
+# C1: sin decisión = los que el arnés da por abiertos; un RESOLVED sin su «**Resolution:**» (IF-0-002, IF-0-011 y, en
+# entrega-2, los cerrados con sed) no cuenta como cerrado: 7 abiertos o sin estado + 2 RESOLVED sin motivo en las dos
+ver "BLOCKER sin decisión en cada entrega (un RESOLVED sin motivo no cierra)" '.blocker.entregas | map(.sin_decision) == [9, 9]' .blocker
 ver "BLOCKER en disco (para los proyectos sin git)" '.blocker.en_disco == {abiertos: 0, sin_estado: 2}' .blocker
 ver "impugnaciones por estado final; stale = cerradas sin comprobación" '.impugnaciones == {total: 4, open: 1, stale: 2, resolved: 0, dismissed: 1}' .impugnaciones
 ver "FASEs firmadas, con «demo: no vista» y sin el dato" '.fases == {firmadas: 3, demo_no_vista: 1, demo_sin_dato: 1}' .fases

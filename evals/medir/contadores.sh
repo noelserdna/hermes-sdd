@@ -13,7 +13,9 @@
 #   criterios            total y Must (.sdd/acceptance.json; es el estado en disco: .sdd no se versiona)
 #   veredictos           requisitos VERIFIED / FAILING / MISSING / WAIVED, y los Must
 #   blocker              hallazgos BLOCKER de feedback/IMPL-FEEDBACK-FASE-*.md en el commit de cada tag entrega-*:
-#                        «abiertos» (Status OPEN) y «sin_estado» (el hallazgo no lleva Status: nadie lo cerró)
+#                        «abiertos» (Status OPEN) y «sin_estado» (el hallazgo no lleva Status: nadie lo cerró);
+#                        «sin_decision» (C1): los que el arnés da por abiertos (ni RESOLVED con su Resolution, ni
+#                        CHALLENGED CH-NNN, ni firmados en acceptance/blockers.jsonl del mismo tag; hsdd_textos.py blockers)
 #   impugnaciones        por estado final (open, stale, resolved, dismissed); «stale» = cerrada sin comprobación
 #   fases                puertas de FASE firmadas (acceptance/decisions.jsonl) y cuántas con «demo: no vista»
 #   firmas               decisiones por canal (.sdd/hermes/puertas.jsonl)
@@ -63,15 +65,19 @@ blocker_md() {
     st == "" { st = st_de($0) }
     END { fin(); printf "%d %d\n", a, s }'
 }
-blocker_json() {  # blocker_json <repo>: [{tag, abiertos, sin_estado}] por cada entrega-*; null sin git
-  local r=$1 t f a s n out='[]'
+blocker_json() {  # blocker_json <repo>: [{tag, abiertos, sin_estado, sin_decision}] por cada entrega-*; null sin git
+  local r=$1 t f a s n d sd out='[]'
   git -C "$r" rev-parse --git-dir >/dev/null 2>&1 && [ "$(git -C "$r" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$r" && pwd -P)" ] || { echo null; return; }
   for t in $(git -C "$r" tag -l 'entrega-*' | sort -V); do
-    a=0; s=0
+    a=0; s=0; d=$(mktemp -d); mkdir -p "$d/feedback" "$d/acceptance"
     for f in $(git -C "$r" ls-tree -r --name-only "$t" -- feedback 2>/dev/null | grep -E '^feedback/IMPL-FEEDBACK-FASE-[^/]*\.md$'); do
-      n=$(git -C "$r" show "$t:$f" 2>/dev/null | blocker_md); a=$((a + ${n% *})); s=$((s + ${n#* }))
+      git -C "$r" show "$t:$f" > "$d/$f" 2>/dev/null
+      n=$(blocker_md < "$d/$f"); a=$((a + ${n% *})); s=$((s + ${n#* }))
     done
-    out=$(jq -c --arg t "$t" --argjson a "$a" --argjson s "$s" '. + [{tag:$t, abiertos:$a, sin_estado:$s}]' <<< "$out")
+    git -C "$r" show "$t:acceptance/blockers.jsonl" > "$d/acceptance/blockers.jsonl" 2>/dev/null || true
+    sd=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" blockers "$d" 2>/dev/null | jq 'length' 2>/dev/null) || sd=null
+    rm -rf "$d"
+    out=$(jq -c --arg t "$t" --argjson a "$a" --argjson s "$s" --argjson sd "${sd:-null}" '. + [{tag:$t, abiertos:$a, sin_estado:$s, sin_decision:$sd}]' <<< "$out")
   done
   echo "$out"
 }
@@ -152,6 +158,7 @@ SALIDA=$(jq -nc --argjson p "$TODOS" --argjson i "$(indice_json)" '
   {proyectos: $p, indice: $i,
    totales: {proyectos: ($p | length),
      blocker_en_entrega: s(.blocker.entregas // [] | map(.abiertos + .sin_estado) | add),
+     blocker_sin_decision_en_entrega: s(.blocker.entregas // [] | map(.sin_decision // 0) | add),
      impugnaciones: s(.impugnaciones.total), impugnaciones_stale: s(.impugnaciones.stale),
      fases_firmadas: s(.fases.firmadas), fases_demo_no_vista: s(.fases.demo_no_vista),
      firmas: s(.firmas.total), firmas_local: s(.firmas.por_canal.local),
@@ -179,5 +186,7 @@ if $JSON; then echo "$SALIDA" | jq .; exit 0; fi
   END { for (r = 1; r <= NR; r++) { l = ""; for (i = 1; i <= nf; i++) l = l sprintf("%-" w[i] "s  ", c[r, i]); sub(/ +$/, "", l); print l } }'
 echo
 echo "BLOCKER: abiertos o sin estado en el commit de cada entrega (una cifra por entrega); entre paréntesis, en disco (sin git)."
+echo "$SALIDA" | jq -r '"BLOCKER sin decisión en el tag de entrega (C1: ni cerrados con motivo, ni impugnados, ni firmados): \(.totales.blocker_sin_decision_en_entrega)" +
+  ([.proyectos[] | select((.blocker.entregas // []) | any(.sin_decision > 0)) | "\(.proyecto) \(.blocker.entregas | map(.sin_decision | tostring) | join("+"))"] | if length > 0 then " (" + join(", ") + ")" else "" end)'
 echo "$SALIDA" | jq -r 'if .indice == null then "Índice de puertas: no hay." else
   "Índice de puertas: \(.indice.firmadas) firmadas (\(.indice.por_canal | to_entries | map("\(.key) \(.value)") | join(", "))); FASEs firmadas \(.indice.fases_firmadas), con «demo: no vista» \(.indice.fases_demo_no_vista)." end'
