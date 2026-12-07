@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ACEPTA = ("acepto", "observaciones", "eximo")
+ACEPTA = ("acepto", "observaciones", "eximo", "asumo")
 RECHAZA = ("rechazo", "corrijo")
 JEV = "jev"
 

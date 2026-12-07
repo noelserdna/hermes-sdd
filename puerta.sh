@@ -110,6 +110,16 @@ REVISADO='{"verbo":"revisado","etiqueta":"🔍 Lo he revisado y acepto"}'
 # Con imprescindibles sin cumplir: rechazar, o eximirlos con un motivo (🟡). Solo una persona: el notario lo registra como
 # exención del método con una referencia de seguimiento (acceptance/PENDIENTES.md). Jev nunca la elige (lleva texto).
 EXIMO='{"verbo":"eximo","etiqueta":"🟡 Aceptar sin lo que falta","texto":true}'
+# BLOCKER de la revisión de código que nadie cerró (feedback/IMPL-FEEDBACK-FASE-N.md; hsdd_textos.py blockers): la
+# puerta los enseña con su fichero:línea, lleva bloqueo (Jev no la decide) y aceptar con ellos es ⚠️ asumirlos con un
+# motivo, que el notario firma uno a uno en acceptance/blockers.jsonl (C1: montana8 se entregó con 18 y «Todo en orden»)
+ASUMO='{"verbo":"asumo","etiqueta":"⚠️ Aceptar con los BLOCKER abiertos","texto":true}'
+opciones_blocker() {  # opciones_blocker <opciones-json>: ✅, 📝 y 🔍 → un solo ⚠️ (en el sitio y paso del primero); 🟡 dice que también los asume
+  jq -c --argjson a "$ASUMO" '(map(select(.verbo | IN("acepto", "observaciones", "revisado"))) | first) as $p
+    | [.[] | if .verbo == "eximo" then .etiqueta = "🟡 Aceptar sin lo que falta y con los BLOCKER abiertos"
+             elif (.verbo | IN("acepto", "observaciones", "revisado")) then (if . == $p then $a + (if .paso then {paso: .paso} else {} end) else empty end)
+             else . end]' <<< "$1"
+}
 
 # ── Texto de la puerta: lo escribe hsdd_textos.py en castellano llano (lo que pediste, lo que se añadió, qué decidir) ─
 TEXTOS="$ROOT/plugin/hermes-sdd/hsdd_textos.py"
@@ -217,6 +227,11 @@ case "$TIPO" in
     OPCIONES='[{"verbo":"reintento","etiqueta":"🔁 Reintentar"},{"verbo":"paro","etiqueta":"⏹ Dejarla parada"}]' ;;
   *) echo "tipo de puerta desconocido: $TIPO" >&2; exit 2 ;;
 esac
+BLK='[]'
+if [ "$TIPO" = fase ] || [ "$TIPO" = entrega ]; then
+  BLK=$(python3 "$TEXTOS" blockers "$REPO" $([ "$TIPO" = fase ] && echo "$FASE") 2>/dev/null) && jq -e 'type == "array"' <<< "$BLK" >/dev/null 2>&1 || BLK='[]'
+  if [ "$(jq length <<< "$BLK")" -gt 0 ]; then BLOQUEO=true; OPCIONES=$(opciones_blocker "$OPCIONES"); fi
+fi
 # Las preguntas en JSON (.sdd/questions-<rol>.json) son la verdad y su .md una vista: si una etapa escribió el JSON a
 # mano, la vista se regenera antes de enseñarla (la leen Jev y las etapas). El texto y los botones Q leen el JSON.
 node "$SDD" questions render >/dev/null 2>&1 || true
@@ -272,10 +287,12 @@ jq -n --arg id "$ID" --arg t "$TIPO" --arg f "$FASE" --arg b "$BOARD" --arg s "$
   --argjson te "${EDIT:-0}" --argjson bl "$BLOQUEO" --argjson un "${UNICA:-false}" --argjson rv "$(cat "$REV_JSON")" \
   --argjson en "$(jq -c '{avisos, graves}' <<< "$ENC")" --argjson pe "$PREG_ERROR" \
   --argjson na "$( { [ -n "${NARR:-}" ] && jq -c . "$NARR" 2>/dev/null; } || echo null)" \
+  --argjson bk "$(jq -c '[.[] | {id, fase, fichero, linea, titulo, frase, estado}]' <<< "$BLK")" \
   '{id:$id, tipo:$t, fase:$f, tablero:$b, tarjeta:"", adopcion:$ad, sha:$s, creada:$c, repo:$r, titulo:$ti, texto:$tx,
     opciones:$o, demo:$v, preguntas:$q, preguntas_error:$pe, hallazgos:$hz, tests_editados:$te, bloqueo:$bl, unica:$un,
     revisar:(($rv // {}).revisar // []), encargado:$en} + (if $fa then {fallo:$fa} else {} end)
-    + (if $pr then {por_respuestas:true} else {} end) + (if $na then {narracion:$na} else {} end)' > ".sdd/hermes/puertas/$ID.json"
+    + (if $pr then {por_respuestas:true} else {} end) + (if $na then {narracion:$na} else {} end)
+    + (if ($bk | length) > 0 then {blockers:$bk} else {} end)' > ".sdd/hermes/puertas/$ID.json"
 # La copia del repo es lo que se mostró (la lee el notario) y no lleva estado: el estado vive solo en el índice global
 # y solo cambia por las transiciones del núcleo (hsdd_nucleo.py transicion). Una puerta nueva del mismo proyecto, tipo y
 # FASE sustituye a la que siguiera abierta (club: reabrir la entrega dejaba dos puertas de entrega abiertas a la vez):

@@ -1378,18 +1378,20 @@ def bloque_blockers_prompt(repo: Path, fase: str) -> str:
             "one without its reason; commit the feedback file.\n" + lineas)
 
 
-def _bloque_blockers(blk: list | None) -> list[str]:
-    """Para la puerta de FASE y de entrega: cada BLOCKER abierto con su fichero:línea y su frase."""
+def _bloque_blockers(blk: list | None, enteros: int = 8) -> list[str]:
+    """Para la puerta de FASE y de entrega: cada BLOCKER abierto con su fichero:línea; los <enteros> primeros con su
+    frase y el resto en una línea cada uno (la entrega de montana8 tenía 18: con la frase de todos no cabía)."""
     if not blk:
         return []
-    lineas = [f"• {b['id']} · {b.get('titulo') or ''} ({b['fichero']}:{b['linea']})".replace(" ·  (", " (")
-              + (f"\n  {b['frase']}" if b.get("frase") else "") for b in blk[:12]]
-    if len(blk) > 12:
-        lineas.append(f"• … y {len(blk) - 12} más (en feedback/)")
-    return [f"‼️ La revisión de código dejó {'un fallo grave (BLOCKER) sin cerrar' if len(blk) == 1 else f'{len(blk)} fallos graves (BLOCKER) sin cerrar'}"
-            " (nadie lo ha arreglado ni descartado con un motivo):\n" + "\n".join(lineas)
-            + "\nPara aceptar con ellos tienes que decir por qué se pueden asumir (queda firmado a tu nombre, uno a uno); "
-              "si no, ❌ Rechazar y se arreglan."]
+    def linea(b, frase):
+        t = f"• {b['id']}" + (f" · {_corta(b['titulo'], 110)}" if b.get("titulo") else "") + f" ({b['fichero']}:{b['linea']})"
+        return t + (f"\n  {b['frase']}" if frase and b.get("frase") else "")
+    lineas = [linea(b, i < enteros) for i, b in enumerate(blk)]
+    uno = len(blk) == 1
+    return [f"‼️ La revisión de código dejó {'un fallo grave (BLOCKER) sin cerrar' if uno else f'{len(blk)} fallos graves (BLOCKER) sin cerrar'}"
+            f" (nadie {'lo' if uno else 'los'} ha arreglado ni descartado con un motivo):\n" + "\n".join(lineas)
+            + f"\nPara aceptar con {'él' if uno else 'ellos'} tienes que decir por qué se {'puede' if uno else 'pueden'} asumir "
+              "(queda firmado a tu nombre, uno a uno); si no, ❌ Rechazar y se arreglan."]
 
 
 CABEZA_BLOCKER = "⛔ Los requisitos pasan su comprobación, pero la revisión de código dejó fallos graves sin cerrar (abajo)."
@@ -1410,11 +1412,15 @@ def puerta_fase(repo: Path, proyecto: str, fase: str, gate_md: str, rc: int, tes
     else:   # puerta.sh ofrece ❌ Rechazar y 🟡 Aceptar sin lo que falta: el texto no puede decir «solo rechazar»
         cabeza = ("⛔ No pasa la comprobación: hay requisitos que fallan o sin comprobar. No se puede aceptar tal cual: "
                   "recházala para que se corrija o, si lo que falta puede esperar, acéptala sin ello.")
+    blk = blockers(Path(repo), fase)
+    if blk and rc in (0, 3):   # nunca «Todo en orden» con fichas abiertas (montana8, FASE-2: el UTC)
+        cabeza = CABEZA_BLOCKER
     partes = [f"🧪 La FASE-{fase} de «{proyecto}» está lista para revisar.", cabeza]
     if (rp := _rechazo_previo(Path(repo), fase)):
         partes.append(rp)
     if filas:
         partes.append("\n".join(_agrupa(_lineas_veredictos(repo, filas, rev))))
+    partes += _bloque_blockers(blk)
     partes += _bloque_impugnaciones(repo, imp)
     partes += _bloque_revisar(rev)
     partes.append(_bloque_tests(repo, fase, tests_editados))
@@ -1424,15 +1430,23 @@ def puerta_fase(repo: Path, proyecto: str, fase: str, gate_md: str, rc: int, tes
         partes.append(ln)
     if le := linea_expediente(repo, fase):
         partes.append(le)
-    partes.append(_que_pulsar(rc, rev, "aceptarla", "aceptarla con observaciones", "rechazarla", demo=True))
+    partes.append(_que_pulsar(rc, rev, "aceptarla", "aceptarla con observaciones", "rechazarla", demo=True, blk=bool(blk)))
     return {"titulo": f"Aceptar FASE-{fase}", "texto": "\n\n".join(partes)}
 
 
-def _que_pulsar(rc: int, rev: dict | None, aceptar: str, obs: str, rechazar: str, demo: bool) -> str:
+def _que_pulsar(rc: int, rev: dict | None, aceptar: str, obs: str, rechazar: str, demo: bool, blk: bool = False) -> str:
     """La última línea: qué botones hay de verdad (nunca ofrecer aceptar en una puerta que solo deja rechazar).
-    aceptar/obs/rechazar en infinitivo («aceptarla», «aceptar la entrega»…)."""
+    aceptar/obs/rechazar en infinitivo («aceptarla», «aceptar la entrega»…). blk: hay BLOCKER abiertos (puerta.sh
+    cambia ✅/📝/🔍 por ⚠️ Aceptar con los BLOCKER abiertos, con texto; 🟡 eximir también los asume)."""
     antes = "Pulsa ▶ Ver demo; después " if demo else ""
     hay_rev = bool(rev and rev.get("revisar"))
+    if blk and (rc in (0, 3) or (hay_rev and rev.get("solo"))):
+        asumo = ("⚠️ Aceptar con los BLOCKER abiertos si se pueden asumir (di por qué; queda firmado a tu nombre, uno a uno"
+                 + ("; también confirma lo de 🔍" if hay_rev else "") + ")")
+        return f"👉 {antes}❌ Rechazar para que se arreglen, o {asumo}."
+    if blk and rc not in (0, 3, 4):
+        return (_que_pulsar(rc, rev, aceptar, obs, rechazar, demo) + " Si aceptas sin lo que falta, tu motivo vale también "
+                "para los BLOCKER de arriba (quedan firmados a tu nombre).")
     revisado = "si has comprobado lo de 🔍, pulsa 🔍 Lo he revisado y acepto (queda registrado a tu nombre)"
     if rc in (0, 3):
         extra = f" Si has comprobado lo de 🔍, mejor 🔍 Lo he revisado y acepto (queda registrado a tu nombre)." if hay_rev else ""
@@ -1492,9 +1506,13 @@ def _puerta_entrega(repo: Path, proyecto: str, gate_md: str, rc: int, fases_acep
     else:
         cabeza = ("⛔ No pasa la comprobación final. No se puede aceptar tal cual: recházala para que se corrija o, si lo "
                   "que falta puede esperar, acéptala sin ello.")
+    blk = blockers(Path(repo))
+    if blk and rc in (0, 3):   # nunca «Todo en orden» con fichas abiertas (montana8: entregada con 18)
+        cabeza = CABEZA_BLOCKER
     partes = [f"🎁 «{proyecto}» está terminado y listo para entregar.", cabeza]
     if filas:
         partes.append("\n".join(_agrupa(_lineas_veredictos(repo, filas, rev))))
+    partes += _bloque_blockers(blk)
     partes += _bloque_impugnaciones(repo, imp)
     partes += _bloque_revisar(rev)
     ap = aplazados(repo)
@@ -1508,13 +1526,13 @@ def _puerta_entrega(repo: Path, proyecto: str, gate_md: str, rc: int, fases_acep
         partes.append(f"🎬 Demo: {' y '.join(demo)}." if demo else "🎬 No hay demo (ni vídeo ni capturas).")
         if video and (ln := linea_narracion(repo, "0")):
             partes.append(ln)
-        partes.append(_que_pulsar(rc, rev, "aceptar la entrega", "aceptarla con observaciones", "rechazarla", demo=True))
+        partes.append(_que_pulsar(rc, rev, "aceptar la entrega", "aceptarla con observaciones", "rechazarla", demo=True, blk=bool(blk)))
     else:
         if fases_aceptadas:
             partes.append(f"Fases aceptadas: {len(fases_aceptadas)}.")
         if video:   # el montaje de todas las FASEs (montaje_entrega): se ve antes de aceptar
             partes.append("🎬 Demo: el montaje de todas las fases, requisito a requisito y criterio a criterio, con su voz.")
-        partes.append(_que_pulsar(rc, rev, "aceptar la entrega" + ("" if video else " (✅)"), "aceptarla con observaciones", "rechazarla", demo=video))
+        partes.append(_que_pulsar(rc, rev, "aceptar la entrega" + ("" if video else " (✅)"), "aceptarla con observaciones", "rechazarla", demo=video, blk=bool(blk)))
     return {"titulo": "Entrega final", "texto": "\n\n".join(partes)}
 
 

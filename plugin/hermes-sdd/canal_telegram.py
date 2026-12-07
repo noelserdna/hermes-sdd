@@ -302,6 +302,9 @@ async def _on_boton(update, context) -> None:
         elif verbo == "eximo":
             pide, hueco = ("🟡 Aceptar sin lo que falta: responde a este mensaje con por qué puede esperar. Lo que falta "
                            "queda apuntado como pendiente, con su número de seguimiento, a tu nombre."), "Por qué puede esperar…"
+        elif verbo == "asumo":
+            pide, hueco = ("⚠️ Aceptar con los BLOCKER abiertos: responde a este mensaje con por qué se pueden asumir. "
+                           "Cada fallo grave queda firmado a tu nombre con ese motivo."), "Se pueden asumir porque…"
         else:
             pide, hueco = f"{opcion['etiqueta']}: responde a este mensaje explicando qué quieres, con tus palabras.", "Qué falta o qué cambiar…"
         m = await bot.send_message(chat_id=q.message.chat_id, text=pide,
