@@ -342,7 +342,7 @@ fidelidad() {  # ronda adversarial del método + hsdd_fidelidad de la FASE (deja
 # Las pruebas no se repiten en cada paso (material-montana3: cada paso de aceptar —veredictos, ronda adversarial,
 # re-veredictos— volvía a pasar toda la suite e2e con vídeo, unos 5 min cada vez y de 3 a 8 veces por FASE)
 no_repitas() {  # no_repitas <fase>: la frase para el prompt
-  echo " TESTS ALREADY RUN: do not re-run the whole e2e suite when the evidence of FASE-$1 is fresh (\\`sdd accept --fase $1\\` lists no «stale junit» nor missing report for it: evidencias/FASE-$1/ and .sdd/junit/playwright-fase-$1.xml come from the current code). Re-run it only when it is stale or missing, and then only that FASE's journeys, with SDD_FASE=$1 SDD_EVIDENCE_DIR=evidencias exported; to check one test, run just that one with --grep."
+  echo " TESTS ALREADY RUN: do not re-run the whole e2e suite when the evidence of FASE-$1 is fresh (\`sdd accept --fase $1\` lists no «stale junit» nor missing report for it: evidencias/FASE-$1/ and .sdd/junit/playwright-fase-$1.xml come from the current code). Re-run it only when it is stale or missing, and then only that FASE's journeys, with SDD_FASE=$1 SDD_EVIDENCE_DIR=evidencias exported; to check one test, run just that one with --grep."
 }
 modelo_veredictos() {  # el del proyecto («aceptar-veredictos», si no el de aceptar); si no, el del perfil global
   local m; m=$(jq -r '.modelos["aceptar-veredictos"] // .modelos.aceptar // .modelos.defecto // empty' .sdd/hermes/hermes-sdd.json 2>/dev/null)
@@ -885,7 +885,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
       # Entrega parcial: cada aceptación de FASE corre solo sus tests y el junit guarda la última; sin volver a correrlos
       # todos, las FASEs anteriores salen sin capturas (material-montana2: 15 capturas «sin test» en FASE-0 y 1)
       F=$(tr '\n' ' ' < .sdd/hermes/entrega-parcial | sed 's/ $//')
-      claude_etapa acceptance "/sdd-acceptance — $ARNES Partial delivery of FASEs $F. Run the unit suite once and, for each of those FASEs whose evidence is stale or missing (\\`sdd accept --fase N\\` lists a «stale junit» or no report for it), its e2e journeys with SDD_FASE=N SDD_EVIDENCE_DIR=evidencias exported (each FASE writes .sdd/junit/playwright-fase-N.xml and evidencias/FASE-N/; a FASE whose evidence is fresh is not run again). Then compute the per-requirement verdicts of FASEs $F with evidence. Do not implement anything, do not touch code or tests and do not sign off."
+      claude_etapa acceptance "/sdd-acceptance — $ARNES Partial delivery of FASEs $F. Run the unit suite once and, for each of those FASEs whose evidence is stale or missing (\`sdd accept --fase N\` lists a «stale junit» or no report for it), its e2e journeys with SDD_FASE=N SDD_EVIDENCE_DIR=evidencias exported (each FASE writes .sdd/junit/playwright-fase-N.xml and evidencias/FASE-N/; a FASE whose evidence is fresh is not run again). Then compute the per-requirement verdicts of FASEs $F with evidence. Do not implement anything, do not touch code or tests and do not sign off."
     fi
     # Fidelidad global antes de entregar: tests congelados, capturas, mutantes de todos los Must y coherencia
     # (en una entrega parcial, sin mutantes: los de lo que aún no se hizo saldrían todos «sin comprobar»)
