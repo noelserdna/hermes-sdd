@@ -99,10 +99,26 @@ if jq -e --arg v "$VERBO" 'any(.puertas[].verbos[$v] // empty; .persona)' "$TRAN
   if [ "$VERBO" = eximo ]; then
     [ -n "$TEXTO" ] || { echo "NOTARIO: rechazado — una exención necesita su motivo" >&2; exit 1; }
   fi
+  if [ "$VERBO" = asumo ]; then
+    [ -n "$TEXTO" ] || { echo "NOTARIO: rechazado — asumir los BLOCKER abiertos necesita su motivo" >&2; exit 1; }
+  fi
   [ -z "$COMO" ] || VERBO=$COMO
 fi
 REVISADO=false; [ "$VERBO_DECIDIDO" = revisado ] && [ "$VERBO" != revisado ] && REVISADO=true
 EXIMO=false; [ "$VERBO_DECIDIDO" = eximo ] && [ "$VERBO" != eximo ] && EXIMO=true
+# BLOCKER de la revisión de código que la puerta enseñaba abiertos (C1; puerta.sh, «blockers»): aceptar con ellos es una
+# decisión firmada sobre cada uno. Solo ⚠️ asumo o 🟡 eximo (persona y motivo, ya comprobados arriba); ✅ o 📝 a secas
+# se rechazan. Al validar, cada uno queda en acceptance/blockers.jsonl (paso 1e) y entra en el commit del tag.
+ASUMO=false; NBLK=$(jq '(.blockers // []) | length' "$PUERTA")
+if [ "$NBLK" -gt 0 ] && { [ "$TIPO" = fase ] || [ "$TIPO" = entrega ]; } && [ "$(trans_campo "$TIPO" "$VERBO" resultado)" != rechazo ] \
+   && [ "$VERBO" != descarto ] && [ "$VERBO" != corrijo ]; then
+  case "$VERBO_DECIDIDO" in
+    asumo|eximo) ASUMO=true ;;
+    *) echo "NOTARIO: rechazado — la puerta enseñaba $NBLK BLOCKER de la revisión de código sin cerrar: para aceptar con ellos, ⚠️ Aceptar con los BLOCKER abiertos y di por qué; si no, rechaza" >&2; exit 1 ;;
+  esac
+  # ⚠️ sustituye también a 🔍: si la puerta tenía inspecciones, quedan confirmadas a su nombre como con revisado
+  [ "$VERBO_DECIDIDO" = asumo ] && jq -e '(.revisar // []) | length > 0' "$PUERTA" >/dev/null && REVISADO=true
+fi
 
 # Respuestas a las preguntas que enseñó la puerta («Q1: A, Q2: B», lo añade el canal): se validan contra lo que la
 # persona vio ANTES de firmar nada. Una letra que no es opción, una pregunta que no existe o dos letras para la misma
@@ -148,11 +164,11 @@ fallo() { local t; t=$(mktemp); jq --arg m "$1" '.error = $m | .actualizado = (n
 BKP=""
 guardar_previos() {
   BKP=$(mktemp -d)
-  local f; for f in acceptance/decisions.jsonl acceptance/PENDIENTES.md; do [ -f "$f" ] && cp "$f" "$BKP/$(basename "$f")"; done; return 0
+  local f; for f in acceptance/decisions.jsonl acceptance/PENDIENTES.md acceptance/blockers.jsonl; do [ -f "$f" ] && cp "$f" "$BKP/$(basename "$f")"; done; return 0
 }
 restaurar_previos() {
   [ -n "$BKP" ] || return 0
-  local f; for f in acceptance/decisions.jsonl acceptance/PENDIENTES.md; do
+  local f; for f in acceptance/decisions.jsonl acceptance/PENDIENTES.md acceptance/blockers.jsonl; do
     if [ -f "$BKP/$(basename "$f")" ]; then cp "$BKP/$(basename "$f")" "$f"; else rm -f "$f"; fi
   done
   rm -rf "$BKP"; BKP=""
@@ -187,6 +203,7 @@ if ! hecho validado; then
   [ -z "$OPC" ] || jq -e --arg v "$VERBO" 'any(.opciones[]; .verbo == $v)' "$PUERTA" >/dev/null || fallo "$OPC"
   [ "$(trans_campo "$TIPO" "$VERBO" texto)" != true ] || [ -n "$TEXTO" ] || fallo "'$VERBO' necesita un texto"
   guardar_previos
+  HOY_V=$(date +%Y-%m-%d)
   # 1b. inspecciones confirmadas en la puerta (idempotente: una por requisito y puerta); el commit, tras validar
   if [ "$REVISADO" = true ]; then
     for r in $(jq -r '.revisar[]?.id' "$PUERTA"); do
@@ -246,6 +263,15 @@ if ! hecho validado; then
     fi
     rm -f "$G"
   fi
+  # 1e. BLOCKER asumidos: uno por línea, con el motivo, quién y la puerta (idempotente: uno por BLOCKER y puerta)
+  if [ "$ASUMO" = true ]; then
+    mkdir -p acceptance
+    jq -c '.blockers[]' "$PUERTA" | while IFS= read -r B; do
+      grep -F "\"puerta\":\"$GATE\"" acceptance/blockers.jsonl 2>/dev/null | grep -qF "\"id\":$(jq -c .id <<< "$B")," && continue
+      jq -c --arg m "$TEXTO" --arg n "$NOMBRE" --arg r "$ROL" --arg g "$GATE" --arg h "$HOY_V" --arg v "$VERBO_DECIDIDO" \
+        '{id, fase, fichero, linea, titulo, decision: "asumido", motivo: $m, por: $n, rol: $r, puerta: $g, verbo: $v, fecha: $h}' <<< "$B" >> acceptance/blockers.jsonl
+    done || fallo "no se pudieron registrar los BLOCKER asumidos"
+  fi
   # Aceptar una FASE exige la puerta de calidad cumplida (0) o cumplida con exenciones (3); rechazar, no
   if { [ "$TIPO" = fase ] || [ "$TIPO" = entrega ]; } && [ "$VERBO" != rechazo ] && [ "$VERBO" != descarto ] && [ "$VERBO" != corrijo ]; then
     rc=0
@@ -270,6 +296,12 @@ if [ "$EXIMO" = true ] && ! hecho exencion; then
   git diff --cached --quiet || git commit -q -m "docs(acceptance): waiver by $NOMBRE" \
     --trailer "Refs: $(grep -F "| $GATE |" acceptance/PENDIENTES.md | awk -F'|' '{print $3}' | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')" --trailer "Gate-Id: $GATE"
   marcar exencion
+fi
+if [ "$ASUMO" = true ] && ! hecho blockers; then
+  git add acceptance/blockers.jsonl 2>/dev/null || true
+  git diff --cached --quiet || git commit -q -m "docs(acceptance): open BLOCKER assumed by $NOMBRE" \
+    --trailer "Refs: $(jq -r '[.blockers[].id] | join(", ")' "$PUERTA")" --trailer "Gate-Id: $GATE"
+  marcar blockers
 fi
 CHANNEL="$CANAL:$ID $PRUEBA ${BOARD}/${TASK} gate:$GATE"
 # Clave de idempotencia de los registros de aceptación: el id de la puerta (con «${BOARD}/${TASK}» y la tarjeta vacía,
@@ -337,6 +369,9 @@ feedback_implementar() {  # lo que recibe una implementación rechazada: texto, 
     node "$SDD" accept challenge list --open --fase "$FASE" --json 2>/dev/null | jq -r '[.challenges[]? | select(.state == "open")
       | "- \(.id) \(.req) AC\(.ac) [\(.category)]: «\(.quote)» — \((.evidence // []) | map(if type == "object" then (.path + (if .line then ":\(.line)" else "" end)) else tostring end) | join(", "))"]
       | if length > 0 then "Hallazgos de la revisión independiente (el test o la captura no prueban el criterio):", .[] else empty end' 2>/dev/null || true
+    # Los BLOCKER de la revisión de código que la puerta enseñaba abiertos (C1): se arreglan y se cierran con su motivo
+    python3 "$TEXTOS" blockers "$REPO" "$FASE" 2>/dev/null | jq -r '[.[] | "- \(.id) (\(.fichero):\(.linea)): \(.titulo)" + (if .frase != "" then " — \(.frase)" else "" end)]
+      | if length > 0 then "BLOCKER de la revisión de código sin cerrar (arréglalos; al terminar, su Status a RESOLVED con «**Resolution:**» y lo que lo arregla):", .[] else empty end' 2>/dev/null || true
   } > ".sdd/hermes/feedback/implementar-$FASE.txt"
   # El commit que la persona rechazó: la implementación tiene que cambiar algo DESDE AQUÍ, no desde que empieza cada
   # intento (material-montana5, M5-14: el primer reintento hizo el trabajo y falló por otra cosa; el segundo no tenía
