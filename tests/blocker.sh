@@ -37,11 +37,23 @@ B8=$(python3 "$TX" blockers "$M8" 2>&1)
 # cerrar: con su motivo o pasándolo a impugnación; un RESOLVED sin motivo sigue abierto
 F7="$M7/feedback/IMPL-FEEDBACK-FASE-0.md"; cp "$F7" "$T/f7"
 abierto() { python3 "$TX" blockers "$M7" 0 2>/dev/null | jq -e --arg i "$1" 'any(.[]; .id == $i)' >/dev/null; }
-perl -0pi -e 's/(\| \*\*ID\*\*\s+\| IF-0-006 \|(?:\n.*?){4}\| \*\*Status\*\*\s+\| )OPEN/${1}RESOLVED/' "$F7"
-grep -q '| \*\*Status\*\*         | RESOLVED |' "$F7" && abierto IF-0-006 && ok "C1-aceptar: RESOLVED sin «**Resolution:**» sigue abierto" || bad "C1-aceptar: RESOLVED sin motivo cuenta como cerrado"
-perl -0pi -e 's/(### IF-0-006:.*?\*\*Problem:\*\*)/$1/s; s/(> Ligar la clave del token al correo[^\n]*\n)/$1\n**Resolution:**\n> login.js:28 liga el token al correo desde f10d92d (test REQ-NF-002 AC1)\n/' "$F7"
+estado7() {  # estado7 <estado> [resolución]: cambia el Status de IF-0-006 (y añade su Resolution) en la copia
+  python3 - "$F7" "$1" "${2:-}" <<'PY'
+import re, sys
+p, st, res = sys.argv[1:]
+t = open(p, encoding="utf-8").read()
+i = t.index("### IF-0-006"); j = t.index("\n---", i)
+b = re.sub(r"(\| \*\*Status\*\* +\| )OPEN( \|)", lambda m: m.group(1) + st + m.group(2), t[i:j], count=1)
+if res:
+    b += f"\n\n**Resolution:**\n> {res}\n"
+open(p, "w", encoding="utf-8").write(t[:i] + b + t[j:])
+PY
+}
+estado7 RESOLVED
+grep -q '| RESOLVED |' "$F7" && abierto IF-0-006 && ok "C1-aceptar: RESOLVED sin «**Resolution:**» sigue abierto" || bad "C1-aceptar: RESOLVED sin motivo cuenta como cerrado"
+cp "$T/f7" "$F7"; estado7 RESOLVED "login.js:28 liga el token al correo desde f10d92d (test REQ-NF-002 AC1)"
 abierto IF-0-006 && bad "C1-aceptar: RESOLVED con su Resolution sigue abierto" || ok "C1-aceptar: RESOLVED con «**Resolution:**» queda cerrado"
-cp "$T/f7" "$F7"; sed -i.bak 's/^| \*\*Status\*\*         | OPEN |$/| **Status**         | CHALLENGED CH-004 |/' "$F7" && rm -f "$F7.bak"
+cp "$T/f7" "$F7"; estado7 "CHALLENGED CH-004"
 abierto IF-0-006 && bad "C1-aceptar: CHALLENGED CH-004 sigue abierto" || ok "C1-aceptar: «CHALLENGED CH-004» sigue su camino como impugnación"
 cp "$T/f7" "$F7"; mkdir -p "$M7/acceptance"
 echo '{"id":"IF-0-006","fichero":"feedback/IMPL-FEEDBACK-FASE-0.md","decision":"asumido","motivo":"x","por":"Andrés","puerta":"g1"}' > "$M7/acceptance/blockers.jsonl"

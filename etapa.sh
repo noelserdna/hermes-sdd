@@ -252,7 +252,9 @@ ARNES="Modo arnés (hermes-sdd): sin persona en la sesión; sigue references/mod
 
 registros_ajenos() {  # registros_ajenos <head-antes> → imprime qué está mal y sale 0; nada y sale 1 si todo es de la CLI
   local f d m
-  for f in acceptance/decisions.jsonl acceptance/challenges.jsonl; do
+  # (acceptance/blockers.jsonl: las decisiones sobre los BLOCKER las firma una persona en la puerta; ningún ejecutor
+  # escribe ahí, y cualquier línea nueva suya sale como «registros que no son mediciones de la CLI»)
+  for f in acceptance/decisions.jsonl acceptance/challenges.jsonl acceptance/blockers.jsonl; do
     [ -f "$f" ] || { git cat-file -e "$1:$f" 2>/dev/null && { echo "$f: borrado"; return 0; }; continue; }
     # cada línea que había antes de la etapa sigue ahí (lo nuevo puede quedar en medio: merge=union en el replay)
     d=$(diff <(git show "$1:$f" 2>/dev/null) "$f" || true)
@@ -328,8 +330,12 @@ fidelidad() {  # ronda adversarial del método + hsdd_fidelidad de la FASE (deja
   elif node "$SDD" accept adversarial plan --fase "$FASE" --json > "$plan" 2>/dev/null; then
     n=$(jq '[.fases[].requirements[].criteria[]] | length' "$plan" 2>/dev/null || echo null); v=$n
   else rm -f "$plan"; fi
-  if [ "$tipo" != incremental ] || [ "$v" != 0 ]; then
-    claude_etapa acceptance "/sdd-acceptance --adversarial --fase $FASE — $ARNES Independent verifiers read each criterion of FASE-$FASE against production code, tests and captures: the GIVEN situation with its own data and actor, the WHEN, the whole THEN with its exact text, and whether each capture shows it (its «Se ve:» line says what must be on screen). One verifier is dedicated to captures and looks at EVERY capture of the FASE with the full table (criterion, «Se ve», image, test that took it), so that a wrong pattern is reported for all the captures it affects at once. Record confirmed or inconclusive findings with accept challenge add. Do not fix anything and do not sign off. Run the verifier and counter-verification agents in the foreground and wait for their answers in this same session: never schedule reminders, wake-ups, monitors or background waits (nobody will come back to this session), and close the acceptance stage state before you finish. The verifiers read code, tests, captures and the junit reports; they do not run the e2e suite.$(no_repitas "$FASE")$inc$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" bloque-aclaraciones "$REPO" "$FASE" 2>/dev/null)"
+  # Los BLOCKER de la revisión de código que nadie cerró (feedback/IMPL-FEEDBACK-FASE-N.md) entran en la ronda como
+  # candidatos: se confirman como impugnación o se cierran con su motivo; lo que quede llega a la puerta (C1: montana8
+  # se entregó con 18 abiertos que no leía nadie). Con alguno abierto hay ronda aunque la incremental no tenga criterios.
+  local blk; blk=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" bloque-blockers "$REPO" "$FASE" 2>/dev/null || true)
+  if [ "$tipo" != incremental ] || [ "$v" != 0 ] || [ -n "$blk" ]; then
+    claude_etapa acceptance "/sdd-acceptance --adversarial --fase $FASE — $ARNES Independent verifiers read each criterion of FASE-$FASE against production code, tests and captures: the GIVEN situation with its own data and actor, the WHEN, the whole THEN with its exact text, and whether each capture shows it (its «Se ve:» line says what must be on screen). One verifier is dedicated to captures and looks at EVERY capture of the FASE with the full table (criterion, «Se ve», image, test that took it), so that a wrong pattern is reported for all the captures it affects at once. Record confirmed or inconclusive findings with accept challenge add. Do not fix anything and do not sign off. Run the verifier and counter-verification agents in the foreground and wait for their answers in this same session: never schedule reminders, wake-ups, monitors or background waits (nobody will come back to this session), and close the acceptance stage state before you finish. The verifiers read code, tests, captures and the junit reports; they do not run the e2e suite.$(no_repitas "$FASE")$inc$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" bloque-aclaraciones "$REPO" "$FASE" 2>/dev/null)$blk"
     coste=$(echo "$RES" | jq '.cost_usd // 0' 2>/dev/null || echo 0)
   fi
   # La ronda terminó (claude_etapa sale de la etapa si falla): su plan es la base de la siguiente

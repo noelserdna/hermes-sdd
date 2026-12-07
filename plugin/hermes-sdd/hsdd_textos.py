@@ -1235,6 +1235,166 @@ def _bloque_impugnaciones(repo: Path, imp: list | None) -> list[str]:
     return partes + ([CORREGIR] if tuyas else [])
 
 
+# ── BLOCKER de la revisión de código (feedback/IMPL-FEEDBACK-FASE-N.md) ───────────────────────────────────────────────
+# Antes nadie los leía (análisis 11: montana8 entregada con 18 abiertos y «Todo en orden»; montana7 con IF-0-006, de
+# seguridad). Ahora la etapa aceptar los pasa a la ronda adversarial como candidatos y lo que quede abierto llega a la
+# puerta de FASE y de entrega, que exige una decisión firmada (⚠️ asumo o 🟡 eximo, con su motivo; o ❌ rechazar).
+# Cerrado = Status RESOLVED (o CLOSED/FIXED/DISMISSED…) con su «**Resolution:**», o CHALLENGED CH-NNN (pasó a la ronda
+# adversarial y sigue su camino como impugnación), o una decisión firmada en acceptance/blockers.jsonl (el notario).
+# Formatos (los mismos que cuenta evals/medir/contadores.sh): tabla «| **Severity** | BLOCKER |», lista «- Severity: …
+# · Status: …», título «## IF-0-004 — CODE-REVIEW BLOCKER [OPEN]» y viñeta «- **IF-0-004** BLOCKER …».
+CERRADOS = ("RESOLVED", "CLOSED", "FIXED", "DONE", "DISMISSED", "WONTFIX", "RESUELTO", "CERRADO")
+_RE_SEV = re.compile(r"BLOCKER|WARNING|INFO")
+_RE_ST = re.compile(r"Status[*: |]+([A-Za-z_-]+)([^|\n]*)")
+_RE_RESOL = re.compile(r"^\s*(?:[-|>]\s*)?\*\*(?:Resolution|Resolución|Motivo)(?::\*\*|\*\*\s*[|:])\s*(.*)$", re.I)
+
+
+def _blockers_md(texto: str, fichero: str) -> list[dict]:
+    """Los hallazgos BLOCKER de un IMPL-FEEDBACK, con su línea, estado y si están cerrados con motivo."""
+    lineas, out, cur = texto.splitlines(), [], None
+
+    def fin():
+        if not cur or cur["sev"] != "BLOCKER":
+            return
+        cuerpo = cur["cuerpo"]
+        st, resto = cur["st"], cur["st_resto"]
+        motivo = ""
+        for i, l in enumerate(cuerpo):
+            if (m := _RE_RESOL.match(l)):
+                v = m.group(1).strip(" |")
+                if not v:   # en el párrafo siguiente («> …»)
+                    v = next((x.strip().lstrip("> ").strip() for x in cuerpo[i + 1:] if x.strip()), "")
+                    v = "" if v.startswith("**") else v
+                motivo = v
+                break
+        ch = re.search(r"CH-\d+", resto or "")
+        if st == "CHALLENGED" and ch:
+            estado, abierto = f"en impugnación ({ch.group(0)})", False
+        elif st in CERRADOS and motivo:
+            estado, abierto = "cerrado con motivo", False
+        elif st in CERRADOS or st == "CHALLENGED":
+            estado, abierto = f"{st} sin motivo", True
+        else:
+            estado, abierto = (st or "sin estado"), True
+
+        def parrafo(nombre):
+            for i, l in enumerate(cuerpo):
+                if re.match(rf"^\s*\*\*{nombre}:?\*\*:?\s*$", l):
+                    trozos = []
+                    for x in cuerpo[i + 1:]:
+                        if not x.strip():
+                            if trozos:
+                                break
+                            continue
+                        if not x.lstrip().startswith(">"):
+                            break
+                        trozos.append(x.strip().lstrip(">").strip())
+                    return " ".join(trozos)
+            return ""
+        def fila(*nombres):   # «| **Finding** | texto |» (la revisión de montana10 no lleva párrafo Problem)
+            for l in cuerpo:
+                if (m := re.match(rf"^\s*\|\s*\*\*(?:{'|'.join(nombres)})\*\*\s*\|\s*(.+?)\s*\|?\s*$", l)):
+                    return m.group(1)
+            return ""
+        problema = parrafo("Problem") or parrafo("Problema") or fila("Finding", "Problem", "Problema", "Deviation")
+        frase = re.split(r"(?<=[.;])\s", problema.replace("`", ""), maxsplit=1)[0] if problema else ""
+        llano = lambda x: re.sub(r"\W+", " ", x.replace("`", "")).strip().lower()
+        if frase and llano(frase).rstrip(" .") in llano(cur["titulo"]):   # el título ya lo dice (montana12)
+            frase = ""
+        out.append({"id": cur["id"], "fase": cur["fase"], "fichero": fichero, "linea": cur["linea"],
+                    "titulo": cur["titulo"], "frase": _corta(frase, 240), "evidencia": _corta(parrafo("Evidence").replace("`", ""), 200),
+                    "estado": estado, "abierto": abierto, "motivo": motivo})
+
+    fase = (re.search(r"FASE-(\d+)", fichero) or [None, ""])[1]
+    for n, l in enumerate(lineas, 1):
+        if re.match(r"^#+ ", l) or re.match(r"^- \*\*IF-", l):
+            fin()
+            cur = None
+            if (m := re.search(r"IF-[\w-]*\d", l)):
+                titulo = re.sub(r"^[#\-\s*]*IF-[\w-]*\d\**\s*[:—–-]*\s*", "", l).strip()
+                st = (re.search(r"\[([A-Z_-]+)\]", l) or [None, ""])[1]
+                cur = {"id": m.group(0), "fase": fase, "linea": n, "titulo": titulo, "cuerpo": [],
+                       "sev": (_RE_SEV.search(l) or [""])[0] if "IF-" in l else "", "st": st.upper(), "st_resto": ""}
+            continue
+        if not cur:
+            continue
+        cur["cuerpo"].append(l)
+        if "Severity" in l and not cur["sev"]:
+            cur["sev"] = (_RE_SEV.search(l) or [""])[0]
+        if not cur["st"] and (m := _RE_ST.search(l)):
+            cur["st"], cur["st_resto"] = m.group(1).upper(), m.group(2)
+    fin()
+    return out
+
+
+def decisiones_blocker(repo: Path) -> dict:
+    """(fichero, id) → la decisión firmada sobre ese BLOCKER (acceptance/blockers.jsonl, lo escribe el notario)."""
+    out = {}
+    for l in _leer(Path(repo) / "acceptance" / "blockers.jsonl").splitlines():
+        try:
+            d = json.loads(l)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("id"):
+            out[(d.get("fichero", ""), d["id"])] = d
+    return out
+
+
+def blockers(repo: Path, fase: str | None = None, todos: bool = False) -> list[dict]:
+    """Los BLOCKER de feedback/IMPL-FEEDBACK-FASE-*.md (de la FASE <fase>, o de todas) que siguen abiertos: ni cerrados
+    con motivo, ni en impugnación, ni decididos en una puerta. Con todos=True, todos, con «abierto» y «decision»."""
+    repo = Path(repo)
+    dec = decisiones_blocker(repo)
+    out = []
+    ficheros = sorted((repo / "feedback").glob("IMPL-FEEDBACK-FASE-*.md"),
+                      key=lambda p: int((re.search(r"FASE-(\d+)", p.name) or [None, "0"])[1]))
+    for f in ficheros:
+        if fase not in (None, "") and not re.search(rf"FASE-{re.escape(str(fase))}\b", f.name):
+            continue
+        rel = f"feedback/{f.name}"
+        for b in _blockers_md(_leer(f), rel):
+            if (d := dec.get((rel, b["id"]))):
+                b["decision"], b["abierto"] = d, False
+            if todos or b["abierto"]:
+                out.append(b)
+    return out
+
+
+def bloque_blockers_prompt(repo: Path, fase: str) -> str:
+    """Para la ronda adversarial de aceptar (etapa.sh): los BLOCKER abiertos de la FASE como candidatos."""
+    bs = blockers(repo, fase)
+    if not bs:
+        return ""
+    lineas = "\n".join(f"- {b['id']} ({b['fichero']}:{b['linea']}) [{b['estado']}]: {b['titulo']}"
+                       + (f" — {b['frase']}" if b["frase"] else "") + (f" — evidence: {b['evidencia']}" if b["evidencia"] else "")
+                       for b in bs)
+    return (f" OPEN BLOCKERS OF THE CODE REVIEW ({len(bs)}): the independent code review of FASE-{fase} left these BLOCKER "
+            f"entries open in feedback/IMPL-FEEDBACK-FASE-{fase}.md and nobody has closed them. Each one is a candidate finding "
+            "of this round: a verifier checks it against the current code and a counter-verifier confirms or refutes it. "
+            "Confirmed and tied to a criterion: record it with accept challenge add (its --why starts with the IF id) and set "
+            "the entry's Status to «CHALLENGED CH-NNN» (the id that command printed). Already fixed or not a defect: set its "
+            "Status to «RESOLVED» and add a line «**Resolution:** <why, citing the file:line, test or commit that shows it>». "
+            "Confirmed but with no criterion to attach it to: leave it OPEN, the person decides it at the gate. Never close "
+            "one without its reason; commit the feedback file.\n" + lineas)
+
+
+def _bloque_blockers(blk: list | None) -> list[str]:
+    """Para la puerta de FASE y de entrega: cada BLOCKER abierto con su fichero:línea y su frase."""
+    if not blk:
+        return []
+    lineas = [f"• {b['id']} · {b.get('titulo') or ''} ({b['fichero']}:{b['linea']})".replace(" ·  (", " (")
+              + (f"\n  {b['frase']}" if b.get("frase") else "") for b in blk[:12]]
+    if len(blk) > 12:
+        lineas.append(f"• … y {len(blk) - 12} más (en feedback/)")
+    return [f"‼️ La revisión de código dejó {'un fallo grave (BLOCKER) sin cerrar' if len(blk) == 1 else f'{len(blk)} fallos graves (BLOCKER) sin cerrar'}"
+            " (nadie lo ha arreglado ni descartado con un motivo):\n" + "\n".join(lineas)
+            + "\nPara aceptar con ellos tienes que decir por qué se pueden asumir (queda firmado a tu nombre, uno a uno); "
+              "si no, ❌ Rechazar y se arreglan."]
+
+
+CABEZA_BLOCKER = "⛔ Los requisitos pasan su comprobación, pero la revisión de código dejó fallos graves sin cerrar (abajo)."
+
+
 def puerta_fase(repo: Path, proyecto: str, fase: str, gate_md: str, rc: int, tests_editados: int,
                 video: bool, capturas: int, rev: dict | None = None, imp: list | None = None) -> dict:
     filas = _filas_gate(gate_md)
@@ -2185,6 +2345,11 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:2] == ["bloque-aclaraciones"]:   # bloque-aclaraciones <repo> <fase>  (etapa.sh, la ronda adversarial)
         print(bloque_aclaraciones(Path(sys.argv[2]), sys.argv[3])); sys.exit(0)
+    if sys.argv[1:2] == ["blockers"]:   # blockers <repo> [fase] [--todos]  (puerta.sh, firmar.sh): los BLOCKER abiertos, en JSON
+        _a = [x for x in sys.argv[2:] if x != "--todos"]
+        print(json.dumps(blockers(Path(_a[0]), _a[1] if len(_a) > 1 else None, "--todos" in sys.argv), ensure_ascii=False)); sys.exit(0)
+    if sys.argv[1:2] == ["bloque-blockers"]:   # bloque-blockers <repo> <fase>  (etapa.sh, la ronda adversarial de aceptar)
+        print(bloque_blockers_prompt(Path(sys.argv[2]), sys.argv[3])); sys.exit(0)
     if sys.argv[1:2] == ["jev-narracion"]:    # jev-narracion <repo> <fase>  (puerta.sh, puerta de FASE con vídeo)
         print(json.dumps(jev_narracion(Path(sys.argv[2]), sys.argv[3]), ensure_ascii=False)); sys.exit(0)
     if sys.argv[1:2] == ["preguntas-json"]:   # preguntas-json <ficheros questions-*.md|json…>  (puerta.sh: los botones Q)
