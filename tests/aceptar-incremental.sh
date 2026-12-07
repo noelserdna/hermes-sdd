@@ -77,4 +77,13 @@ else bad "la práctica no tiene un test que cite un criterio ($f)"; fi
 jq '.ronda_incremental = false' "$R/.sdd/hermes/hermes-sdd.json" > "$T/c" && cp "$T/c" "$R/.sdd/hermes/hermes-sdd.json"
 aceptar
 [ "$(jq -r '.rondas_adversariales[0].tipo' "$T/linea")" = completa ] && ok "ronda_incremental: false → ronda completa" || bad "forzar completa: $(cat "$T/linea")"
+# 6. C1: los BLOCKER abiertos de la revisión de código (feedback/IMPL-FEEDBACK-FASE-0.md, el de montana7 del banco) entran
+# en la ronda adversarial como candidatos, aunque la ronda incremental no tenga criterios que re-verificar
+jq 'del(.ronda_incremental)' "$R/.sdd/hermes/hermes-sdd.json" > "$T/c" && cp "$T/c" "$R/.sdd/hermes/hermes-sdd.json"
+aceptar
+mkdir -p "$R/feedback"; cp "$ROOT/tests/fixtures/banco/feedback/material-montana7/IMPL-FEEDBACK-FASE-0.md" "$R/feedback/"
+git -C "$R" add feedback && git -C "$R" commit -qm "docs(feedback): revisión independiente"
+aceptar
+[ "$(adversariales)" = 1 ] && jq -r 'select(.prompt | test("--adversarial")) | .prompt' "$FALSO_LOG" | grep -qF "IF-0-006 (feedback/IMPL-FEEDBACK-FASE-0.md:134)" \
+  && ok "C1: los BLOCKER abiertos de la FASE van a la ronda adversarial (IF-0-006 con fichero:línea)" || bad "C1: ronda sin los BLOCKER: $(adversariales) llamadas"
 exit $fail

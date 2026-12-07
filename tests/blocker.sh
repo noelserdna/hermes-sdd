@@ -19,4 +19,37 @@ else bad "C1-comillas: no_repitas ejecutó sdd o perdió la orden: $(printf '%s'
 L=$(grep -n '\\\\`' "$ROOT/etapa.sh" | cut -d: -f1 | paste -sd, -)
 [ -z "$L" ] && ok "C1-comillas: ninguna «\\\\\`» en etapa.sh (también la entrega parcial de cierre)" || bad "C1-comillas: «\\\\\`» en etapa.sh:$L"
 
+# ── C1-aceptar: la etapa aceptar lee los BLOCKER abiertos de feedback/IMPL-FEEDBACK-FASE-N.md y los pasa a la ronda
+# adversarial como candidatos. Datos reales: montana7 (IF-0-006, seguridad, abierto en entrega-1 b9744e1), montana8
+# (18 abiertos en entrega-1 f211491, IF-2-003 el día en UTC) y montana12 (5 en FASE-0)
+TX="$ROOT/plugin/hermes-sdd/hsdd_textos.py"
+proyecto() {  # proyecto <nombre> <carpeta de feedback del banco>: un repo de prueba con ese feedback/
+  rm -rf "$T/$1"; mkdir -p "$T/$1/feedback"; cp "$2"/IMPL-FEEDBACK-FASE-*.md "$T/$1/feedback/"; echo "$T/$1"; }
+M7=$(proyecto m7 "$BANCO/feedback/material-montana7"); M8=$(proyecto m8 "$BANCO/feedback/material-montana8")
+M12=$(proyecto m12 "$BANCO/material-montana12/feedback")
+B7=$(python3 "$TX" blockers "$M7" 0 2>&1)
+jq -e 'any(.[]; .id == "IF-0-006" and .fichero == "feedback/IMPL-FEEDBACK-FASE-0.md" and .linea == 134 and (.frase | test("token de reenvío")))' <<< "$B7" >/dev/null 2>&1 \
+  && ok "C1-aceptar: montana7 FASE-0 → IF-0-006 abierto, en feedback/IMPL-FEEDBACK-FASE-0.md:134, con su frase" || bad "C1-aceptar: montana7 IF-0-006: $(cut -c1-200 <<< "$B7")"
+B8=$(python3 "$TX" blockers "$M8" 2>&1)
+[ "$(jq 'length' <<< "$B8" 2>/dev/null)" = 18 ] && jq -e 'any(.[]; .id == "IF-2-003" and .linea == 58) and all(.[]; .id != "IF-2-001")' <<< "$B8" >/dev/null 2>&1 \
+  && ok "C1-aceptar: montana8 → los 18 BLOCKER abiertos de la entrega (IF-2-003, el UTC, en :58; IF-2-001 cerrado con su Resolution no)" || bad "C1-aceptar: montana8: $(jq -c '[.[].id]' <<< "$B8" 2>&1 | cut -c1-300)"
+[ "$(python3 "$TX" blockers "$M12" 0 2>/dev/null | jq 'length')" = 5 ] && ok "C1-aceptar: montana12 FASE-0 → 5 abiertos (IF-0-7…11)" || bad "C1-aceptar: montana12 FASE-0"
+# cerrar: con su motivo o pasándolo a impugnación; un RESOLVED sin motivo sigue abierto
+F7="$M7/feedback/IMPL-FEEDBACK-FASE-0.md"; cp "$F7" "$T/f7"
+abierto() { python3 "$TX" blockers "$M7" 0 2>/dev/null | jq -e --arg i "$1" 'any(.[]; .id == $i)' >/dev/null; }
+perl -0pi -e 's/(\| \*\*ID\*\*\s+\| IF-0-006 \|(?:\n.*?){4}\| \*\*Status\*\*\s+\| )OPEN/${1}RESOLVED/' "$F7"
+grep -q '| \*\*Status\*\*         | RESOLVED |' "$F7" && abierto IF-0-006 && ok "C1-aceptar: RESOLVED sin «**Resolution:**» sigue abierto" || bad "C1-aceptar: RESOLVED sin motivo cuenta como cerrado"
+perl -0pi -e 's/(### IF-0-006:.*?\*\*Problem:\*\*)/$1/s; s/(> Ligar la clave del token al correo[^\n]*\n)/$1\n**Resolution:**\n> login.js:28 liga el token al correo desde f10d92d (test REQ-NF-002 AC1)\n/' "$F7"
+abierto IF-0-006 && bad "C1-aceptar: RESOLVED con su Resolution sigue abierto" || ok "C1-aceptar: RESOLVED con «**Resolution:**» queda cerrado"
+cp "$T/f7" "$F7"; sed -i.bak 's/^| \*\*Status\*\*         | OPEN |$/| **Status**         | CHALLENGED CH-004 |/' "$F7" && rm -f "$F7.bak"
+abierto IF-0-006 && bad "C1-aceptar: CHALLENGED CH-004 sigue abierto" || ok "C1-aceptar: «CHALLENGED CH-004» sigue su camino como impugnación"
+cp "$T/f7" "$F7"; mkdir -p "$M7/acceptance"
+echo '{"id":"IF-0-006","fichero":"feedback/IMPL-FEEDBACK-FASE-0.md","decision":"asumido","motivo":"x","por":"Andrés","puerta":"g1"}' > "$M7/acceptance/blockers.jsonl"
+abierto IF-0-006 && bad "C1-aceptar: un BLOCKER decidido en una puerta sigue abierto" || ok "C1-aceptar: decidido en acceptance/blockers.jsonl no vuelve a salir"
+rm -rf "$M7/acceptance"
+P7=$(python3 "$TX" bloque-blockers "$M7" 0 2>&1)
+printf '%s' "$P7" | grep -qF -- "- IF-0-006 (feedback/IMPL-FEEDBACK-FASE-0.md:134)" && printf '%s' "$P7" | grep -q "accept challenge add" \
+  && printf '%s' "$P7" | grep -qF "**Resolution:**" && ok "C1-aceptar: el bloque para la ronda adversarial lista IF-0-006 con fichero:línea y dice cómo cerrarlo" || bad "C1-aceptar: bloque: $(cut -c1-200 <<< "$P7")"
+grep -q 'bloque-blockers "$REPO" "$FASE"' "$ROOT/etapa.sh" && ok "C1-aceptar: etapa.sh pide el bloque en la ronda adversarial" || bad "C1-aceptar: etapa.sh no lee los BLOCKER"
+
 exit $fail
