@@ -117,7 +117,10 @@ rm -rf "$C"
 # Llegar a la FASE-0 aceptada y anularla
 paso() { local o p v; o=$(outcome "$@" | tail -1); p=$(echo "$o" | jq -r '.puerta // empty'); [ -n "$p" ] || return 0
   v=${V:-acepto}; [ "$1" = ruta ] && v=$(jq -r '[.opciones[] | select(.auto == true) | .verbo][0] // [.opciones[] | select(.verbo | startswith("ruta-")) | .verbo][0]' "$HERMES_SDD_HOME/puertas/$p.json")   # un botón que la puerta ofrece
-  bash "$ROOT/decidir.sh" "$p" "$v" >/dev/null; }
+  local x=""   # C1: con BLOCKER abiertos (los trae la grabación) aceptar es ⚠️ asumo, con motivo
+  if [ "$v" = acepto ] && jq -e '[.opciones[].verbo] | (index("asumo") != null) and (index("acepto") == null)' "$HERMES_SDD_HOME/puertas/$p.json" >/dev/null 2>&1; then
+    v=asumo; x="Los BLOCKER de la grabación se asumen en la prueba"; fi
+  bash "$ROOT/decidir.sh" "$p" "$v" ${x:+"$x"} >/dev/null; }
 paso requisitos; paso ruta; paso plan; V=conforme paso tareas; paso implementar 0; paso aceptar 0
 git -C "$R" rev-parse -q --verify refs/tags/fase-0-accepted >/dev/null && ok "FASE-0 aceptada" || bad "sin fase-0-accepted"
 bash "$ROOT/anular.sh" "$R" 0 yo telegram 999 "prueba" >/dev/null 2>&1 && bad "anuló con una identidad no autorizada" || ok "anular exige identidad autorizada"

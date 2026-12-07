@@ -16,7 +16,10 @@ paso() {  # paso <etapa> [fase] [verbo] — ejecuta la etapa y, si abre puerta, 
   if [ -n "$p" ]; then
     # la ruta se decide con uno de sus botones (la propuesta del método: la opción «auto»); el núcleo no admite otros
     local v=${3:-acepto}; [ "$v" = propuesta ] && v=$(jq -r '[.opciones[] | select(.auto == true) | .verbo][0] // [.opciones[] | select(.verbo | startswith("ruta-")) | .verbo][0]' "$HERMES_SDD_HOME/puertas/$p.json")
-    bash "$ROOT/decidir.sh" "$p" "$v" >/dev/null 2>"$T/err" || { bad "puerta $1 ${2:-}: $(tail -1 "$T/err") [$(git -C "$R" status --porcelain | tr "\n" " ")]"; return 1; }
+    local x=""   # C1: con BLOCKER abiertos (los trae la grabación) aceptar es ⚠️ asumo, con motivo
+    if [ "$v" = acepto ] && jq -e '[.opciones[].verbo] | (index("asumo") != null) and (index("acepto") == null)' "$HERMES_SDD_HOME/puertas/$p.json" >/dev/null 2>&1; then
+      v=asumo; x="Los BLOCKER de la grabación se asumen en la prueba"; fi
+    bash "$ROOT/decidir.sh" "$p" "$v" ${x:+"$x"} >/dev/null 2>"$T/err" || { bad "puerta $1 ${2:-}: $(tail -1 "$T/err") [$(git -C "$R" status --porcelain | tr "\n" " ")]"; return 1; }
   fi
   ok "etapa $1 ${2:-}${p:+ → puerta firmada}"
 }

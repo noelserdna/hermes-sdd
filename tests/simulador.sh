@@ -43,8 +43,12 @@ estacion() {  # ejecuta las tarjetas listas de la estación hasta que no quede n
 }
 abierta() { for f in "$HERMES_SDD_HOME"/puertas/*.json; do [ -f "$f" ] && [ "$(jq -r .estado "$f")" = abierta ] && jq -r .id "$f"; done 2>/dev/null | head -1; }
 decide() {  # decide <puerta> <verbo> [texto]
-  echo "PUERTA $1 $(jq -r '.tipo + " " + (.fase // "")' "$HERMES_SDD_HOME/puertas/$1.json") → $2" >> "$LOG"
-  bash "$ROOT/decidir.sh" "$1" "$2" ${3:+"$3"} >>"$LOG" 2>&1
+  local v=$2 x=${3:-}
+  # C1: la grabación trae BLOCKER de la revisión de código abiertos; con ellos la puerta no ofrece ✅ sino ⚠️ asumo, con motivo
+  if [ "$v" = acepto ] && jq -e '[.opciones[].verbo] | (index("asumo") != null) and (index("acepto") == null)' "$HERMES_SDD_HOME/puertas/$1.json" >/dev/null 2>&1; then
+    v=asumo; x="Los BLOCKER de la grabación se asumen en la prueba"; fi
+  echo "PUERTA $1 $(jq -r '.tipo + " " + (.fase // "")' "$HERMES_SDD_HOME/puertas/$1.json") → $v" >> "$LOG"
+  bash "$ROOT/decidir.sh" "$1" "$v" ${x:+"$x"} >>"$LOG" 2>&1
 }
 camino_feliz() {  # decide toda puerta con lo que haría una persona conforme
   local p tipo v
@@ -164,15 +168,16 @@ esc_descarto() {
       bloqueada=$(jq -c '{bloqueo, opciones: [.opciones[].verbo], ch: (.texto | test("CH-001"))}' "$f")
       decide "$p" descarto "CH-001: no es un fallo, el test sí lo comprueba"
     elif [ "$t" = "fase:0" ]; then
-      jq -c '{bloqueo, ch: (.texto | test("CH-001"))}' "$f" > "$d/segunda"; decide "$p" acepto
+      jq -c '{bloqueo, ch: (.texto | test("CH-001")), blk: (((.blockers // []) | length) > 0)}' "$f" > "$d/segunda"; decide "$p" acepto
     elif [ "$t" = "fase:1" ]; then return 1
     else camino_feliz "$p"; fi
   }
   correr decide_d
   [ "$(echo "$bloqueada" | jq -c '[.bloqueo, (.opciones | index("descarto") != null), .ch]' 2>/dev/null)" = "[true,true,true]" ] \
     && ok "descarto: la impugnación abierta bloquea la puerta de la FASE y ofrece descartarla" || bad "descarto: primera puerta ${bloqueada}"
-  [ "$(jq -c '[.bloqueo, .ch]' "$d/segunda" 2>/dev/null)" = "[false,false]" ] \
-    && ok "descarto: la puerta vuelve sin la impugnación descartada y sin bloqueo" || bad "descarto: segunda puerta $(cat "$d/segunda" 2>/dev/null)"
+  # (sin bloqueo salvo el de los BLOCKER abiertos de la grabación, que la puerta lleva desde C1)
+  [ "$(jq -c '[(.bloqueo == .blk), .ch]' "$d/segunda" 2>/dev/null)" = "[true,false]" ] \
+    && ok "descarto: la puerta vuelve sin la impugnación descartada y sin bloqueo (salvo el de los BLOCKER)" || bad "descarto: segunda puerta $(cat "$d/segunda" 2>/dev/null)"
   git -C "$R" tag -l | grep -qx fase-0-accepted && tarjetas | jq -e 'any(.[]; .title | startswith("Implementar FASE-1"))' >/dev/null \
     && ok "descarto: aceptada la FASE-0, sigue la FASE-1" || bad "descarto: no siguió ($(git -C "$R" tag -l | tr '\n' ' '))"
 }
