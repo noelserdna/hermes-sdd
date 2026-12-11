@@ -250,6 +250,36 @@ WIKI=" Project wiki: .sdd/wiki/index.md lists every artifact id (requirements, n
 [ -n "${HERMES_SDD_SIN_WIKI:-}" ] && WIKI=""   # para medir con y sin ella (A/B)
 ARNES="Modo arnés (hermes-sdd): sin persona en la sesión; sigue references/modo-arnes.md del plugin.$PEDIDO${LECC:+ $LECC}$DECIS$WIKI"
 
+# desfase <head-antes> → imprime qué cambió y sale 0; nada y sale 1. Lo aprobado no lo reescribe una etapa cualquiera
+# (C2, análisis 11: nada comparaba requirements/ con su tag): fuera de requisitos, cambio y adoptar, requirements/ no
+# puede cambiar en la etapa y quedar distinto del último tag requirements-vN; y ninguna etapa rebaja una clave de
+# puerta del Stack Profile frente al commit de antes (lint --floor F-07 solo mira las que la base escribe: una clave
+# ausente vale su defecto, el de floor.mjs GATES). Endurecer una puerta no cuenta.
+desfase() {
+  local tag cambiados k o d antes ahora ra rn
+  case "$ETAPA" in requisitos|cambio|adoptar) ;; *)
+    tag=$(git describe --tags --abbrev=0 --match 'requirements-v*' 2>/dev/null || true)
+    if [ -n "$tag" ]; then
+      cambiados=$( { git diff --name-only "$1" -- requirements/; git ls-files --others --exclude-standard -- requirements/; } 2>/dev/null | sort -u)
+      cambiados=$(for f in $cambiados; do
+        git diff --quiet "$tag" -- "$f" 2>/dev/null && [ -n "$(git ls-files -- "$f")" ] || echo "$f"; done)
+      [ -n "$cambiados" ] && { echo "requirements/ cambió en esta etapa y ya no es lo aprobado en $tag: $(printf '%s' "$cambiados" | head -3 | tr '\n' ' ')"; return 0; }
+    fi ;;
+  esac
+  for k in literal_gate:off,warn,enforce:enforce acceptance_gate:off,warn,enforce:enforce adversarial_gate:off,warn,enforce:enforce \
+           floor_gate:off,warn,enforce:enforce visual_evidence:off,warn,required:required criterion_video:off,warn,required:warn \
+           prove_it:off,warn,enforce:warn; do
+    IFS=: read -r k o d <<< "$k"
+    antes=$( { git show "$1:AGENTS.md"; git show "$1:CLAUDE.md"; } 2>/dev/null | grep -m1 -E "^- $k:" | sed -E "s/^- $k: *//; s/[[:space:]].*//" | tr 'A-Z' 'a-z')
+    ahora=$(cat AGENTS.md CLAUDE.md 2>/dev/null | grep -m1 -E "^- $k:" | sed -E "s/^- $k: *//; s/[[:space:]].*//" | tr 'A-Z' 'a-z')
+    antes=${antes:-$d}; ahora=${ahora:-$d}
+    # su puesto en el orden (1 = el más flojo); un valor desconocido vale el defecto, como en floor.mjs
+    ra=$(printf '%s' "$o" | awk -v v="$antes" -v d="$d" -F, '{r = 0; for (i = 1; i <= NF; i++) { if ($i == v) r = i; if ($i == d) q = i } print (r ? r : q)}')
+    rn=$(printf '%s' "$o" | awk -v v="$ahora" -v d="$d" -F, '{r = 0; for (i = 1; i <= NF; i++) { if ($i == v) r = i; if ($i == d) q = i } print (r ? r : q)}')
+    [ "$rn" -lt "$ra" ] && { echo "el Stack Profile rebaja $k: $antes → $ahora (AGENTS.md/CLAUDE.md)"; return 0; }
+  done
+  return 1
+}
 registros_ajenos() {  # registros_ajenos <head-antes> → imprime qué está mal y sale 0; nada y sale 1 si todo es de la CLI
   local f d m
   # (acceptance/blockers.jsonl: las decisiones sobre los BLOCKER las firma una persona en la puerta; ningún ejecutor
@@ -304,6 +334,10 @@ claude_etapa() {  # claude_etapa <clave-de-estado> <prompt>
   # decisión humana: se para la etapa sin commitear nada y lo ve una persona.
   if malo=$(registros_ajenos "$head0"); then
     fin "$(echo "$res" | jq -c --arg r "el ejecutor tocó registros humanos: $malo" '.outcome="failed" | .reason=$r')"
+  fi
+  # Ni lo aprobado: requirements/ frente a su tag y las claves de puerta del Stack Profile frente al commit de antes
+  if malo=$(desfase "$head0"); then
+    fin "$(echo "$res" | jq -c --arg r "el ejecutor tocó lo aprobado: $malo" '.outcome="failed" | .reason=$r')"
   fi
   # Lo que el ejecutor dejó versionado y sin commit (p. ej. un registro de medición): se commitea, a la vista, para
   # que la puerta se abra sobre un árbol limpio (el notario se niega a firmar con cambios pendientes)
