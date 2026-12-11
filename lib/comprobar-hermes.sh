@@ -10,8 +10,8 @@ set -uo pipefail
 # La versión probada: la que corre el arnés en producción (hermes-win, v0.23.3 ya el 27-nov; antes, v0.23.1 en el Mac) y con
 # la que pasó la batería. Al subirla, que sea tras una batería en verde con la nueva (el CI la instala por este commit,
 # no por el tag, que podría moverse) y con tests/fixtures/banco/produccion/hermes-win.txt al día (tests/hermes-interno.sh).
-HERMES_PROBADA=v0.23.3
-HERMES_PROBADA_COMMIT=caafe5389ae585ef77387a962aee05b1bcf17029
+HERMES_PROBADA=v1.0.2
+HERMES_PROBADA_COMMIT=750c82d8c6ea29fe0d431cd71d4baef86692eb64
 [ "${1:-}" = --probada ] && { echo "$HERMES_PROBADA $HERMES_PROBADA_COMMIT"; exit 0; }
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)/plugin/hermes-sdd"
 [ "${1:-}" = --plugin ] && PLUGIN=$2
