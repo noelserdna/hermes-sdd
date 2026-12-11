@@ -40,6 +40,19 @@ duras_implementar() {  # usa $SDD, $FASE y $ROOT; en el directorio del repo
   local desde; desde=$(git describe --tags --abbrev=0 --match 'fase-*-accepted' 2>/dev/null || true)
   a=$(node "$SDD" lint --arch ${desde:+--since "$desde"} --json 2>/dev/null | jq -r '.findings[]? | select(.severity == "error") | "sdd lint --arch: \(.file):\(.line) \(.code) \(.message[0:160])"' 2>/dev/null | head -5)
   [ -n "$a" ] && printf '%s\n' "$a"
+  # El listón (sdd lint --floor, frente a la última FASE aceptada o la rama base): un test de criterio saltado o
+  # borrado, un modo de puerta rebajado. Solo sus errores con salida 1: el modo (floor_gate de la base) y las
+  # excepciones firmadas (floor-exception) los decide el propio lint; sin base (salida 2) no hay nada que comparar.
+  # Y los documentos desfasados por un cambio de requisitos (sdd lint --stale), como aviso: van a
+  # .sdd/hermes/avisos-FASE-N.txt y al resultado de la etapa, no la paran (C2: antes ninguno de los dos corría salvo
+  # que el modelo obedeciera a la skill)
+  local fl st
+  fl=$(node "$SDD" lint --floor --json 2>/dev/null | jq -r 'select(.exit == 1) | .findings[]? | select(.severity == "error")
+    | "sdd lint --floor: \(.file):\(.line // 0) \(.code) \(.message[0:160])"' 2>/dev/null | head -5)
+  [ -n "$fl" ] && printf '%s\n' "$fl"
+  st=$(node "$SDD" lint --stale --json 2>/dev/null | jq -r '.findings[]? | select(.severity == "error")
+    | "sdd lint --stale: \(.file):\(.line // 0) \(.code) \(.message[0:160])"' 2>/dev/null | head -20)
+  if [ -n "$st" ]; then mkdir -p .sdd/hermes; printf '%s\n' "$st" > ".sdd/hermes/avisos-FASE-$FASE.txt"; else rm -f ".sdd/hermes/avisos-FASE-$FASE.txt"; fi
   if [ -n "$(perfil lint)" ] && [ -f package.json ] && jq -e '.scripts.lint' package.json >/dev/null 2>&1; then
     if [ -x node_modules/.bin/eslint ] || [ "$(perfil lint)" != "npm run lint" ]; then l=$(eval "$(perfil lint)" 2>&1) || printf 'lint (%s): %s\n' "$(perfil lint)" "$(printf '%s' "$l" | grep -E 'error' | head -3 | tr '\n' ' ')"
     else l=$(npx --yes eslint@9.17.0 . 2>&1) || printf 'lint (eslint): %s\n' "$(printf '%s' "$l" | grep -E 'error' | head -3 | tr '\n' ' ')"; fi

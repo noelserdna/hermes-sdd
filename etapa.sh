@@ -838,7 +838,8 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
       D=$(duras_implementar)
       [ -z "$D" ] || falla "la FASE-$FASE no cumple las reglas duras tras la pasada de arreglo: $(printf '%s' "$D" | head -3 | tr '\n' ' ')"
     fi
-    fin "$RES" "FASE-$FASE implementada: $(echo "$st" | tail -1)" ;;
+    AV=""; [ -s ".sdd/hermes/avisos-FASE-$FASE.txt" ] && AV=" · aviso: $(grep -c . ".sdd/hermes/avisos-FASE-$FASE.txt") documentos desfasados por un cambio de requisitos (sdd lint --stale; .sdd/hermes/avisos-FASE-$FASE.txt)"
+    fin "$RES" "FASE-$FASE implementada: $(echo "$st" | tail -1)$AV" ;;
 
   aceptar)
     [ -n "$FASE" ] || falla "falta la FASE"
