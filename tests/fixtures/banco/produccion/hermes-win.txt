@@ -1,5 +1,5 @@
-# Hermes que corre el arnés en producción (hermes-win, WSL2), leído por ssh en solo lectura el 2026-12-06:
+# Hermes que corre el arnés en producción (hermes-win, WSL2), leído por ssh en solo lectura el 2026-12-11, tras actualizarlo a v1.0.2:
 #   hermes --version; git -C ~/.hermes/hermes-agent rev-parse HEAD; git describe --tags (checkout limpio)
 # Al actualizar Hermes allí, se actualiza esto y lib/comprobar-hermes.sh --probada con él (tests/hermes-interno.sh).
-Hermes Agent v0.23.3 (2026.9.24) · stable · local caafe5389ae5
-v0.23.3 caafe5389ae585ef77387a962aee05b1bcf17029
+Hermes Agent v1.0.2 (2026.9.24) · stable · local 750c82d8c6ea
+v1.0.2 750c82d8c6ea29fe0d431cd71d4baef86692eb64

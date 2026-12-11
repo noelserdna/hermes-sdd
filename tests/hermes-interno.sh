@@ -28,6 +28,6 @@ o=$(PATH="$T/bin:$PATH" HERMES_AGENT_DIR="$T/src" bash "$ROOT/lib/comprobar-herm
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")
 [ "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)" = "$pv $pc" ] \
-  && ok "la versión probada es la de producción ($pv ${pc:0:8})" || bad "probada «$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)», en hermes-win corre «$pv $pc»"
+  && ok "la versión probada es la de producción ($pv ${pc:0:8})" || bad "probada «$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)», en hermes-win corre «${pv} ${pc}»"
 grep -q '^requires_hermes: ">=0.23"' "$ROOT/plugin/hermes-sdd/plugin.yaml" && ok "plugin.yaml declara la versión mínima de Hermes" || bad "requires_hermes"
 exit $fail
