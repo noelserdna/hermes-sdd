@@ -657,6 +657,15 @@ $(gate_entrega --md 2>/dev/null)"
       done
       [ -n "$HECHAS" ] || fallo "ninguna de las impugnaciones nombradas está abierta"
       printf '%s\n' "$HECHAS" > "$ACTA.descartadas"
+      # Descartar una duda sobre el propio criterio (SPEC-QUESTION) decide qué dice el criterio: si su texto no se
+      # reescribe, queda VERIFIED con un literal que el software no cumple (C2: montana12 CH-011, «Acceso denegado»).
+      # Abre un cambio de requisitos mínimo con esos criterios y lo decidido (lo lanza el encadenado, como ✏️ corrijo)
+      REESCRIBIR=$(node "$SDD" accept challenge list --json 2>/dev/null | jq -r --arg h "$HECHAS" '($h | split(" ") | map(select(. != ""))) as $ids
+        | [.challenges[]? | select(.req_change_pending and (.id as $i | $ids | index($i)))] | .[] | "- \(.id) \(.req) AC\(.ac): «\(.quote)»"' 2>/dev/null || true)
+      if [ -n "$REESCRIBIR" ]; then
+        { echo "En la puerta «$(p .titulo)», $NOMBRE ($ROL) descartó dudas de la revisión independiente sobre el propio criterio. Cambio mínimo: reescribir solo estos criterios para que digan lo decidido (el software ya lo hace):"
+          echo; printf '%s\n' "$REESCRIBIR"; echo; echo "Lo decidido: $TEXTO"; } > ".sdd/hermes/cambio-por-respuestas-$GATE.txt"
+      fi
       marcar registrado
     fi
     if ! hecho commit; then commit_si_hay "docs(acceptance): challenges dismissed by $NOMBRE" acceptance/; marcar commit; fi
@@ -759,11 +768,12 @@ if ! hecho encadenado; then
   if [ -s "$PC" ] && [ -n "$BOARD" ] && [ -x "$ROOT/lanzar.sh" ]; then
     # Primero el cambio de requisitos que pidieron las respuestas: cuando se apruebe, lanzar.sh sigue desde ahí (rehace
     # la FASE en curso o vuelve a planificar con los requisitos nuevos), así que el tramo siguiente no se lanza ahora
-    if [ "$VERBO" = corrijo ]; then cp "$PC" "$PC.peticion"   # ya dice quién pide qué
+    if [ "$VERBO" = corrijo ] || [ "$VERBO" = descarto ]; then cp "$PC" "$PC.peticion"   # ya dice quién pide qué
     else { echo "En la puerta «$(p .titulo)», $NOMBRE ($ROL) eligió respuestas que piden cambiar los requisitos:"; echo; cat "$PC"; } > "$PC.peticion"; fi
     ORIGEN="puerta $GATE" "$ROOT/lanzar.sh" cambio "$REPO" "$(cat "$PC.peticion")" >/dev/null
     rm -f "$PC.peticion"
     if [ "$VERBO" = corrijo ]; then RESUMEN="$RESUMEN · lanza un cambio de requisitos"
+    elif [ "$VERBO" = descarto ]; then RESUMEN="$RESUMEN · lanza un cambio de requisitos para reescribir el criterio descartado"
     else RESUMEN="$RESUMEN · lanza un cambio de requisitos por las respuestas ($(grep -c '^Respuesta elegida:' "$PC" || true))"; fi
   elif [ -s ".sdd/hermes/respuestas-por-aplicar-$GATE.txt" ] && [ -n "$BOARD" ] && [ -x "$ROOT/lanzar.sh" ]; then
     ORIGEN="puerta $GATE" "$ROOT/lanzar.sh" respuestas "$REPO" "$GATE" "$RESULTADO" >/dev/null

@@ -92,7 +92,7 @@ out=$(bash "$ROOT/firmar.sh" "$R" d1 2>&1); rc=$?
 L=$(lista); PC=.sdd/hermes/cambio-por-respuestas-d1.txt
 [ $rc -eq 0 ] && [ "$(jq -r '[.challenges[] | select(.id == "CH-005" or .id == "CH-002") | .state] | join(",")' <<< "$L")" = "dismissed,dismissed" ] \
   && ok "el notario descarta CH-005 y CH-002" || bad "descarto: rc=$rc $(printf '%s' "$out" | tail -3)"
-grep -q "REQ-F-004 AC3" "$PC" 2>/dev/null && grep -q "CH-005" "$PC" && ! grep -q "CH-002" "$PC" \
+grep -q "^- CH-005 REQ-F-004 AC3" "$PC" 2>/dev/null && ! grep -q "^- CH-002" "$PC" \
   && ok "descartar CH-005 (duda sobre el criterio) abre un cambio de requisitos mínimo con REQ-F-004 AC3; CH-002 no" \
   || bad "cambio por el descarte: $(cat "$PC" 2>&1 | head -5)"
 

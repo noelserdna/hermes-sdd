@@ -662,7 +662,7 @@ function challengeList(o) {
   const scope = scopeFor(root, reqs, o.fase);
   let all = challengeStates(root, challenges, reqs, records, { repo: isRepo(root), evidenceDir: evidenceSettings(root).dir, resolutions })
     .map((c) => ({ id: c.id, req: c.req, ac: c.ac, priority: prio.get(c.req) ?? null, category: c.category, counter: c.counter, state: c.state,
-      ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.recheck ? { recheck: c.recheck } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}),
+      ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.recheck ? { recheck: c.recheck } : {}), ...(c.req_change_pending ? { req_change_pending: true } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}),
       ...(c.resolution ? { resolution: c.resolution } : {}),
       quote: c.quote, ...(c.why ? { why: c.why } : {}), evidence: c.evidence, verifier: c.verifier, head: c.head, at: c.at || null, line: c.line }));
   if (scope) all = all.filter((c) => scope.set.has(c.req));
@@ -972,6 +972,7 @@ function cmdGate(o) {
     visual_evidence: ledger.visual_evidence ?? null, unshown: s.unshown ?? 0, missing_videos: missingVideos,
     literal_gate: ledger.literal_gate ?? null, literal_gaps: s.literal_gaps ?? 0, weakened: s.weakened ?? 0,
     adversarial_gate: adversarial, must_challenged: mustCh, challenged_musts: s.challenged_musts || [], open_challenges: openCh,
+    req_changes_pending: s.req_changes_pending || [],
     requirements: ledger.requirements.filter((r) => r.in_scope && r.verdict !== "DEPRECATED").map((r) => ({ id: r.id, priority: r.priority, verdict: r.verdict, ...(r.reason ? { reason: r.reason } : {}), criteria: `${r.criteria_passing}/${r.criteria_total}`, stale_evidence: r.stale_evidence })) }, null, 2));
   else if (o.md) process.stdout.write(renderPrBlock(ledger, code));
   else {
@@ -984,6 +985,7 @@ function cmdGate(o) {
       for (const c of openCh) out(`challenge ${c.id} open on ${c.req} AC${c.ac} (${c.priority || "-"}) ${c.category} (${c.counter})${c.waived ? "  (waived requirement: does not count)" : `  (${ROUTES.adversarial})`}`);
       if (mustCh && adversarial === "warn") out(`gate: ${mustCh} Must requirement(s) with an open challenge — adversarial_gate warn keeps the exit code (enforce would exit 4)`);
     }
+    for (const c of s.req_changes_pending || []) out(`warning: ${c.req} AC${c.ac} still says what ${c.challenge} questioned and a person dismissed: rewrite the criterion with that decision (/sdd-req-change)`);
     out(`gate: ${labels[code]}${code === 4 && (s.challenged_musts || []).length ? ` on ${s.challenged_musts.join(", ")}` : ""} — Must ${s.must_verified}/${s.must_total} verified${s.must_waived ? `, ${s.must_waived} waived (${s.waived_musts.join(", ")})` : ""}${ledger.scope ? ` · FASE ${ledger.scope.fase}` : ""} · exit ${code}`);
   }
   if (mode === "warn") { if (!o.json && !o.md) out(`gate: would exit ${code} (mode warn)`); return 0; }

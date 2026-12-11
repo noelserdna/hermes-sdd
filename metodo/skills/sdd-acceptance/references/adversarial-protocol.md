@@ -180,6 +180,9 @@ dismisses it. When the code or capture it cites, or the requirement text, change
 reason): pending re-verification, it still counts; only a deprecated requirement makes it `stale`. `open` ones count
 for the gate, the loop and `must_challenged`. Dismissing is a human record, made only after that person says so in this session (the
 tool guard asks): `node "$SDD" accept record challenge-dismissal --challenge CH-NNN --reason TEXT --by NAME --role ROLE`.
+Dismissing a `SPEC-QUESTION` decides what the criterion means: until its text is rewritten (a MODIFY through
+`/sdd-req-change`) the challenge carries `req_change_pending`, `sdd gate` warns about the criterion and the ledger
+lists it in `summary.req_changes_pending`; in a harness gate the notary opens that minimal requirement change itself.
 
 Resolving is the independent verifier's, never the implementer's: whoever fixed a finding does not certify the fix
 (the harness denies `challenge resolve` outside the adversarial round, and stops the stage if one appears in

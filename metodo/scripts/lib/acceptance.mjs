@@ -608,7 +608,11 @@ export function validateChallenge(ch, reqs, { root, testPaths = [], evidenceDir 
  *  deprecated or gone: nothing to accept) · open, with `recheck` when the requirement text, a cited file or a cited
  *  capture changed since the challenge (pending re-verification: it still counts). */
 export function challengeState(root, ch, { req, dismissal, resolution, repo = true, cache = new Map(), files = new Map(), evidenceDir = DEFAULT_EVIDENCE_DIR } = {}) {
-  if (dismissal) return { state: "dismissed", dismissal: { line: dismissal.line, by: dismissal.by, role: dismissal.role, reason: dismissal.reason, at: dismissal.at || null } };
+  // Dismissing a doubt about the criterion itself (SPEC-QUESTION) decides what the criterion means: until its text
+  // changes (reqHash), the requirement still says what the person decided against (C2: montana12 CH-011, «Acceso
+  // denegado» VERIFIED on an app that says «No tienes permiso…»). req_change_pending flags it: a warning, not a gate.
+  if (dismissal) return { state: "dismissed", dismissal: { line: dismissal.line, by: dismissal.by, role: dismissal.role, reason: dismissal.reason, at: dismissal.at || null },
+    ...(rewriteOwed(ch, req) ? { req_change_pending: true } : {}) };
   if (resolution) return { state: "resolved", resolution: { line: resolution.line, verifier: resolution.verifier, reason: resolution.reason,
     evidence: resolution.evidence || [], changed: resolution.changed || [], head: resolution.head || null, at: resolution.at || null } };
   if (!req) return { state: "stale", stale_reason: `${ch.req} is not in requirements/REQUIREMENTS.md` };
@@ -633,6 +637,10 @@ export function challengeState(root, ch, { req, dismissal, resolution, repo = tr
   return { state: "open" };
 }
 
+/** A dismissed challenge whose decision the requirement text does not carry yet: a doubt about the criterion itself
+ *  (SPEC-QUESTION) on a live requirement whose text is the one the challenge read. */
+export const rewriteOwed = (ch, req) => ch.category === "SPEC-QUESTION" && !!req && !req.deprecated && !!ch.reqHash && ch.reqHash === reqHash(req);
+
 /** Challenges with their state, for `challenge list` and the ledger. records: decisions (challenge-dismissal ones
  *  count); opts.resolutions: the resolution lines of challenges.jsonl (the first one per challenge counts). */
 export function challengeStates(root, challenges, reqs, records, opts = {}) {
@@ -647,7 +655,7 @@ export function challengeStates(root, challenges, reqs, records, opts = {}) {
 export const challengeView = (c) => ({ id: c.id, ac: c.ac, category: c.category, counter: c.counter, quote: c.quote, ...(c.why ? { why: c.why } : {}),
   evidence: c.evidence, verifier: c.verifier, head: c.head, at: c.at || null, state: c.state,
   ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.recheck ? { recheck: c.recheck } : {}),
-  ...(c.dismissal ? { dismissal: c.dismissal } : {}), ...(c.resolution ? { resolution: c.resolution } : {}) });
+  ...(c.req_change_pending ? { req_change_pending: true } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}), ...(c.resolution ? { resolution: c.resolution } : {}) });
 
 /** Video ids a FASE gate asks for, from plan/fases/FASE-N-*.md: the WF-NNN of the header's `Workflows:` line (the
  *  user-facing workflows, written by plan-architect); without that line, the WF-NNN cited inside `## Demo`; else FASE-N.
@@ -1059,6 +1067,9 @@ export function summarize(list) {
     challenges_open: list.flatMap((r) => r.challenges || []).filter((c) => c.state === "open").length,
     must_challenged: challenged.length,
     challenged_musts: challenged.map((r) => r.id),
+    // Criteria whose doubt a person dismissed without the text being rewritten yet (C2): a requirement change is owed.
+    req_changes_pending: list.filter((r) => r.verdict !== "DEPRECATED").flatMap((r) => (r.challenges || [])
+      .filter((c) => c.req_change_pending).map((c) => ({ challenge: c.id, req: r.id, ac: Number(c.ac) }))),
     // REQ-F criteria whose tests pass without a screenshot (state unshown under `required`, still pass under `warn`).
     unshown: list.filter((r) => r.verdict !== "DEPRECATED" && r.verdict !== "WAIVED")
       .flatMap((r) => r.criteria || []).filter((c) => c.visual === "missing" && (c.state === "pass" || c.state === "unshown")).length,
@@ -1243,7 +1254,7 @@ export function renderReport(ledger) {
       `Findings of the adversarial round (\`${CHALLENGES_FILE}\`) that sit next to the verdicts without changing them: \`open\` (pending re-verification once the cited code, capture or requirement text changed) until a verifier of a later round resolves it on changed evidence (\`resolved\`) or a person dismisses it; \`stale\` only when its requirement is deprecated. Gate \`adversarial_gate: ${ledger.adversarial_gate || "enforce"}\`. ${adversarialLine(ledger) || "No challenge is open."}`, "",
       "| Challenge | Requirement | Criterion | Category | Counter | State | Quote | Why | Evidence |", "|---|---|---|---|---|---|---|---|---|");
     for (const r of challenged) for (const c of r.challenges) {
-      const state = c.state === "stale" ? `stale (${c.stale_reason})` : c.state === "dismissed" ? `dismissed by ${c.dismissal.by} (${c.dismissal.role}): ${c.dismissal.reason}`
+      const state = c.state === "stale" ? `stale (${c.stale_reason})` : c.state === "dismissed" ? `dismissed by ${c.dismissal.by} (${c.dismissal.role}): ${c.dismissal.reason}${c.req_change_pending ? " — criterion text not rewritten yet" : ""}`
         : c.state === "resolved" ? `resolved by ${c.resolution.verifier} at ${String(c.resolution.head || "?").slice(0, 7)}: ${c.resolution.reason}`
         : c.recheck ? `open, pending re-verification (${c.recheck})` : "open";
       o.push(`| ${c.id} | ${r.id} | AC${c.ac} | ${c.category} | ${c.counter} | ${cell(state)} | ${cell(`"${clip(c.quote)}"`)} | ${cell(c.why ? clip(c.why) : "—")} | ${cell((c.evidence || []).map((e) => e.line ? `${e.path}:${e.line}` : e.path).join(", "))} |`);
