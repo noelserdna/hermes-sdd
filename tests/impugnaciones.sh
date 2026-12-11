@@ -54,4 +54,46 @@ else
 fi
 git checkout -q -- requirements/REQUIREMENTS.md
 
+# 2. C2-descarte: descartar una duda sobre el propio criterio (SPEC-QUESTION) es decidir qué dice el criterio; si su
+# texto no se reescribe, el VERIFIED queda con un literal que el software no cumple. En montana12: CH-011 (REQ-NF-001
+# AC3 pide «Acceso denegado», la web dice «No tienes permiso para ver esta página»; descartada «se queda como está») y
+# CH-001 (REQ-F-001 AC6, 30 minutos frente a «más de 30»). El ledger lo enseña (aviso) hasta que el texto cambia, y el
+# notario, al descartar una así en una puerta, abre un cambio de requisitos mínimo con el criterio y lo decidido.
+L=$(lista)
+[ "$(jq -r '[.challenges[] | select(.req_change_pending) | .id] | join(",")' <<< "$L")" = "CH-001,CH-006,CH-011" ] \
+  && ok "CH-001, CH-006 y CH-011: descartadas sin reescribir su criterio → cambio de requisito pendiente" \
+  || bad "req_change_pending: $(jq -c '[.challenges[] | select(.state == "dismissed") | {id, category, req_change_pending}]' <<< "$L")"
+G=$(node "$SDD" gate --json 2>/dev/null)
+jq -e '[.req_changes_pending[]? | "\(.req) AC\(.ac) \(.challenge)"] | index("REQ-NF-001 AC3 CH-011") != null' <<< "$G" >/dev/null \
+  && ok "la puerta (sdd gate --json) lista REQ-NF-001 AC3 por CH-011" || bad "gate req_changes_pending: $(jq -c '.req_changes_pending' <<< "$G")"
+node "$SDD" gate >"$T/gate.txt" 2>&1
+grep -q "REQ-NF-001 AC3" "$T/gate.txt" && grep -q "CH-011" "$T/gate.txt" \
+  && ok "sdd gate en texto avisa del criterio por reescribir" || bad "gate texto: $(grep -i "rewrite\|reescrib" "$T/gate.txt" | head -2)"
+sed -i.bak '296s/the system answers "Acceso denegado"/the system answers "No tienes permiso para ver esta página"/' requirements/REQUIREMENTS.md; rm -f requirements/REQUIREMENTS.md.bak
+jq -e '.challenges[] | select(.id == "CH-011") | .state == "dismissed" and (.req_change_pending | not)' <<< "$(lista)" >/dev/null \
+  && ok "reescrito el criterio (MODIFY), CH-011 deja de pedir cambio" || bad "CH-011 tras MODIFY: $(jq -c '.challenges[] | select(.id == "CH-011")' <<< "$(lista)")"
+git checkout -q -- requirements/REQUIREMENTS.md
+
+# el notario: «🗑 descarto CH-005 y CH-002» en la puerta de la FASE-1 → los dos descartados; CH-005 (SPEC-QUESTION,
+# REQ-F-004 AC3) abre el cambio de requisitos con su criterio; CH-002 (WRONG-CAPTURE) no
+export HERMES_SDD_HOME="$T/home"; mkdir -p "$HERMES_SDD_HOME"
+ssh-keygen -q -t ed25519 -N "" -C notario-prueba -f "$T/notario"
+echo "{\"clave_notario\": \"$T/notario\"}" > "$HERMES_SDD_HOME/sdd.json"
+echo '{"andres": {"nombre": "Andrés León", "rol": "Cliente", "canales": {"telegram": "111"}}}' > "$HERMES_SDD_HOME/aprobadores.json"
+git add -A; git commit -qm "estado de la sección 1"
+mkdir -p .sdd/hermes/puertas .sdd/hermes/decisiones
+jq -n --arg s "$(git rev-parse HEAD)" '{tipo:"fase", fase:"1", tablero:"", tarjeta:"", sha:$s, creada:"2000-01-01T00:00:00Z",
+  opciones:[{"verbo":"descarto","etiqueta":"🗑","texto":true}]}' > .sdd/hermes/puertas/d1.json
+jq -n --arg a "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{verbo:"descarto", texto:"CH-005 y CH-002: cada aviso se ve en la pantalla donde se produce, que es lo que hace la app",
+  actor:{persona:"andres", canal:"telegram", id:"111"}, prueba:{msg:"42"}, at:$a}' > .sdd/hermes/decisiones/d1.json
+jq --slurpfile d .sdd/hermes/decisiones/d1.json --arg r "$R" '.repo = $r | .estado = "decidida" | .decision = $d[0]' .sdd/hermes/puertas/d1.json > "$HERMES_SDD_HOME/d1.json"
+mkdir -p "$HERMES_SDD_HOME/puertas"; mv "$HERMES_SDD_HOME/d1.json" "$HERMES_SDD_HOME/puertas/d1.json"
+out=$(bash "$ROOT/firmar.sh" "$R" d1 2>&1); rc=$?
+L=$(lista); PC=.sdd/hermes/cambio-por-respuestas-d1.txt
+[ $rc -eq 0 ] && [ "$(jq -r '[.challenges[] | select(.id == "CH-005" or .id == "CH-002") | .state] | join(",")' <<< "$L")" = "dismissed,dismissed" ] \
+  && ok "el notario descarta CH-005 y CH-002" || bad "descarto: rc=$rc $(printf '%s' "$out" | tail -3)"
+grep -q "REQ-F-004 AC3" "$PC" 2>/dev/null && grep -q "CH-005" "$PC" && ! grep -q "CH-002" "$PC" \
+  && ok "descartar CH-005 (duda sobre el criterio) abre un cambio de requisitos mínimo con REQ-F-004 AC3; CH-002 no" \
+  || bad "cambio por el descarte: $(cat "$PC" 2>&1 | head -5)"
+
 exit $fail
