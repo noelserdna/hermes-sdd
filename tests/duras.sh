@@ -32,4 +32,28 @@ if git -C "$ROOT" rev-parse >/dev/null 2>&1; then
   done
   [ -z "$falta" ] && ok "cada versión anterior de la plantilla de evidencias está en lib/plantilla-versiones.txt" || bad "faltan en lib/plantilla-versiones.txt las versiones de:$falta"
 fi
+# C2-duras: lint --floor y lint --stale en el camino determinista (antes solo corrían si el modelo obedecía a la skill).
+# Sobre material-montana12 del banco, aceptada su última FASE (la base de --floor) y con los parches sembrados de M2a:
+# E-03 (`.skip` en el test de REQ-NF-001 AC1) es regla dura; E-06 (criterio reescrito tras la firma) deja documentos
+# con el texto viejo: `lint --stale` lo dice como aviso (.sdd/hermes/avisos-FASE-N.txt), sin parar la etapa
+B="$ROOT/tests/fixtures/banco/material-montana12"; PS="$ROOT/tests/fixtures/banco/parches/sembrados"
+M="$T/m12"; cp -R "$B" "$M"; cd "$M"; git init -q -b main
+printf '.sdd/\npipeline-state.json\nnode_modules\n' > .gitignore
+grep -v '^- lint:' AGENTS.md > a.tmp && mv a.tmp AGENTS.md   # sin eslint instalado: el lint del proyecto no es lo que se mide
+git config user.email t@t; git config user.name t; git config commit.gpgsign false
+git add -A && git commit -qm banco && { plantilla_al_dia >/dev/null; git tag fase-5-accepted; }   # la plantilla al día, como etapa.sh
+FASE=5
+[ -z "$(duras_implementar)" ] && [ ! -s .sdd/hermes/avisos-FASE-5.txt ] && ok "C2-duras: montana12 tal cual, sin reglas rotas ni avisos" || bad "C2-duras: limpio: $(duras_implementar)"
+git apply "$PS/E-03-skip.patch" && git commit -qam "test: skip"
+d=$(duras_implementar)
+echo "$d" | grep -q '^sdd lint --floor: tests/integration/aislamiento.test.js:53 F-01' \
+  && ok "C2-duras: E-03 (.skip en el test de un criterio) es regla dura (lint --floor F-01, con su línea)" || bad "C2-duras: E-03: «$d»"
+git revert -q --no-edit HEAD >/dev/null 2>&1
+git apply "$PS/E-06-literal-cambiado-tras-firma.patch" && git commit -qam "docs: criterio"
+d=$(duras_implementar)
+[ -z "$(echo "$d" | grep 'lint --stale')" ] && grep -q '^sdd lint --stale: spec/tests/BDD-UC-003.md:10 S-01' .sdd/hermes/avisos-FASE-5.txt 2>/dev/null \
+  && ok "C2-duras: E-06 deja documentos con el texto viejo: lint --stale como aviso en .sdd/hermes/avisos-FASE-5.txt, no como regla dura" \
+  || bad "C2-duras: E-06: duras «$(echo "$d" | head -2)» avisos «$(head -2 .sdd/hermes/avisos-FASE-5.txt 2>&1)»"
+cd "$R"
+
 exit $fail
