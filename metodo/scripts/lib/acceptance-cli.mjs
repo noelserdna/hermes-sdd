@@ -662,7 +662,7 @@ function challengeList(o) {
   const scope = scopeFor(root, reqs, o.fase);
   let all = challengeStates(root, challenges, reqs, records, { repo: isRepo(root), evidenceDir: evidenceSettings(root).dir, resolutions })
     .map((c) => ({ id: c.id, req: c.req, ac: c.ac, priority: prio.get(c.req) ?? null, category: c.category, counter: c.counter, state: c.state,
-      ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}),
+      ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.recheck ? { recheck: c.recheck } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}),
       ...(c.resolution ? { resolution: c.resolution } : {}),
       quote: c.quote, ...(c.why ? { why: c.why } : {}), evidence: c.evidence, verifier: c.verifier, head: c.head, at: c.at || null, line: c.line }));
   if (scope) all = all.filter((c) => scope.set.has(c.req));
@@ -676,9 +676,9 @@ function challengeList(o) {
     return 0;
   }
   for (const c of list) {
-    const why = c.state === "stale" ? ` — ${c.stale_reason}` : c.state === "dismissed" ? ` — by ${c.dismissal.by} (${c.dismissal.role}): ${c.dismissal.reason}`
+    const why = c.recheck ? ` — pendiente de re-verificar: ${c.recheck}` : c.state === "stale" ? ` — ${c.stale_reason}` : c.state === "dismissed" ? ` — by ${c.dismissal.by} (${c.dismissal.role}): ${c.dismissal.reason}`
       : c.state === "resolved" ? ` — by ${c.resolution.verifier} at ${String(c.resolution.head || "?").slice(0, 7)}: ${c.resolution.reason}` : "";
-    out(`${c.id}  ${c.state.padEnd(9)} ${c.req} AC${c.ac}  ${c.category} (${c.counter})  "${c.quote}"${c.why ? `  (${c.why})` : ""}  ${(c.evidence || []).map((e) => e.line ? `${e.path}:${e.line}` : e.path).join(", ")}${why}`);
+    out(`${c.id}  ${(c.recheck ? "recheck" : c.state).padEnd(9)} ${c.req} AC${c.ac}  ${c.category} (${c.counter})  "${c.quote}"${c.why ? `  (${c.why})` : ""}  ${(c.evidence || []).map((e) => e.line ? `${e.path}:${e.line}` : e.path).join(", ")}${why}`);
   }
   for (const e of errors) out(`${shown}:${e.line}: ${e.msg}`);
   out(`challenges: ${all.length} · open ${count("open")} · stale ${count("stale")} · resolved ${count("resolved")} · dismissed ${count("dismissed")} · Musts with an open challenge: ${mustOpen.join(", ") || "none"}`);

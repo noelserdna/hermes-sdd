@@ -942,10 +942,15 @@ expect "list: CH-002 dismissed with who and why" "$(js 'const c=j.challenges.fin
 printf 'export const add = (t) => ({ title: t, pending: true });\nexport const list = (ts) => ts;\nexport const rm = (ts, id) => ts.filter((t) => t.id !== id);\n' > "$repo/src/api.js"
 commitT "fix(todo): add returns a pending task" "Task: TASK-F1-003" "Refs: REQ-F-001"
 run accept challenge list --json
-expect "CH-001 stale once src/api.js changed" "$(js 'const c=j.challenges.find(x=>x.id==="CH-001"); c.state + "|" + /src\/api\.js/.test(c.stale_reason)')" "stale|true"
-expect "CH-003 still open (test/models untouched)" "$(js 'j.challenges.find(x=>x.id==="CH-003").state')" open
+# C2: what moved under a finding does not close it: it stays open, pending re-verification, and keeps counting
+expect "CH-001 still open once src/api.js changed, pending re-verification" "$(js 'const c=j.challenges.find(x=>x.id==="CH-001"); c.state + "|" + /src\/api\.js/.test(c.recheck)')" "open|true"
+expect "CH-003 still open (test/models untouched), nothing to re-check" "$(js 'const c=j.challenges.find(x=>x.id==="CH-003"); c.state + "|" + (c.recheck || "")')" "open|"
 run accept challenge list --open --json
-expect "list --open: only the open ones" "$(js 'j.challenges.map(c=>c.id).join()')" CH-003
+expect "list --open: the open ones, pending re-verification included" "$(js 'j.challenges.map(c=>c.id).join()')" CH-001,CH-003
+adv_green
+run gate --fase 1; expect "enforce: the pending CH-001 still counts → 4" "$rc" 4
+run accept challenge resolve --challenge CH-001 --reason "add now returns a pending task" --evidence src/api.js:1 --verifier v2
+expect "a verifier of a later round resolves the pending CH-001 on the changed code" "$rc" 0
 adv_green
 run gate --fase 1; expect "enforce: still 4 while CH-003 is open on REQ-F-002" "$rc" 4
 run accept record challenge-dismissal --challenge CH-003 --reason "the real provider is the one tested" --by Laura --role "product owner"
@@ -964,14 +969,14 @@ run accept record challenge-dismissal --challenge CH-004 --reason r --by Laura -
 add_ok
 sed -i.bak 's/THEN task 1 "Buy milk" is pending/THEN task 1 "Buy milk" is pending and listed/' "$repo/requirements/REQUIREMENTS.md"; rm -f "$repo/requirements/REQUIREMENTS.md.bak"
 run accept challenge list --json
-expect "stale when the requirement text changed" "$(js 'j.challenges.find(x=>x.id==="CH-005").stale_reason')" "requirement text changed since the challenge (MODIFY)"
+expect "pending re-verification when the requirement text changed" "$(js 'const c=j.challenges.find(x=>x.id==="CH-005"); c.state + "|" + c.recheck')" "open|requirement text changed since the challenge (MODIFY)"
 ( cd "$repo" && git checkout -q -- requirements/REQUIREMENTS.md )
 mkdir -p "$repo/evidencias/FASE-1"; printf 'png' > "$repo/evidencias/FASE-1/AC-001-01.png"
 run accept challenge add --why "el código no hace lo que pide el criterio" --req REQ-F-001 --ac 1 --category WRONG-CAPTURE --quote 'Buy milk' --evidence evidencias/FASE-1/AC-001-01.png --verifier v --counter confirmed --json
 expect "a capture of the evidence dir without a line → 0, pinned by sha256" "$(js 'const e=j.challenge.evidence[0]; e.path + "|" + e.line + "|" + /^sha256:/.test(e.sha256)')" "evidencias/FASE-1/AC-001-01.png|null|true"
 printf 'png2' > "$repo/evidencias/FASE-1/AC-001-01.png"
 run accept challenge list --json
-expect "stale when the cited capture changed" "$(js 'j.challenges.find(x=>x.id==="CH-006").stale_reason')" "capture evidencias/FASE-1/AC-001-01.png changed"
+expect "pending re-verification when the cited capture changed" "$(js 'const c=j.challenges.find(x=>x.id==="CH-006"); c.state + "|" + c.recheck')" "open|capture evidencias/FASE-1/AC-001-01.png changed"
 # WRONG-CAPTURE on a criterion marked «No visible» (gastos-cena2, C-5: a verifier asked a capture of a performance
 # criterion): there is no capture to judge, the test is what proves it → rejected, pointing at the test categories
 perl -0pi -e 's/(THEN task 1 "Buy milk" is pending[^\n]*\n)/$1   - No visible: lo prueba el test de la lista\n/' "$repo/requirements/REQUIREMENTS.md"

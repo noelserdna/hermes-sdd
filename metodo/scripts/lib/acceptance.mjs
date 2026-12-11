@@ -45,9 +45,10 @@
 // carry the criterion's literal"; warn only lists the gaps. The ledger counts them in summary.literal_gaps.
 // Adversarial challenges (acceptance/challenges.jsonl, written only by `sdd accept challenge add`): a finding of an
 // independent verifier on one criterion, with its category, the literal quote and `path:line` evidence in production
-// or test code. Each sits next to the verdict in `requirements[].challenges[]` and never changes it: `open`, `stale`
-// once a cited file changed since the challenge's HEAD (a capture of the evidence dir: its sha256 changed) or the
-// requirement text changed (reqHash), `resolved` by an independent verifier of a later round (a resolution line of
+// or test code. Each sits next to the verdict in `requirements[].challenges[]` and never changes it: `open` (with
+// `recheck`, pending re-verification, once a cited file changed since the challenge's HEAD — a capture of the evidence
+// dir: its sha256 changed — or the requirement text changed: reqHash; it still counts), `stale` only when its
+// requirement is deprecated or gone, `resolved` by an independent verifier of a later round (a resolution line of
 // challenges.jsonl, `sdd accept challenge resolve`: only when the criterion's evidence changed since the challenge),
 // `dismissed` by a person (`challenge-dismissal` record in decisions.jsonl). Only `open` ones count below.
 // `summary.must_challenged` counts the Musts with an open one; the Stack Profile's `adversarial_gate`
@@ -603,26 +604,31 @@ export function validateChallenge(ch, reqs, { root, testPaths = [], evidenceDir 
 }
 
 /** State of one challenge: dismissed (a person's record) · resolved (a verifier of a later round found, on evidence
- *  that changed since the challenge, that it no longer holds: `challenge resolve`) · stale (requirement text changed
- *  or deprecated, a cited file changed since the challenge's HEAD, a cited capture changed) · open. */
+ *  that changed since the challenge, that it no longer holds: `challenge resolve`) · stale (its requirement is
+ *  deprecated or gone: nothing to accept) · open, with `recheck` when the requirement text, a cited file or a cited
+ *  capture changed since the challenge (pending re-verification: it still counts). */
 export function challengeState(root, ch, { req, dismissal, resolution, repo = true, cache = new Map(), files = new Map(), evidenceDir = DEFAULT_EVIDENCE_DIR } = {}) {
   if (dismissal) return { state: "dismissed", dismissal: { line: dismissal.line, by: dismissal.by, role: dismissal.role, reason: dismissal.reason, at: dismissal.at || null } };
   if (resolution) return { state: "resolved", resolution: { line: resolution.line, verifier: resolution.verifier, reason: resolution.reason,
     evidence: resolution.evidence || [], changed: resolution.changed || [], head: resolution.head || null, at: resolution.at || null } };
   if (!req) return { state: "stale", stale_reason: `${ch.req} is not in requirements/REQUIREMENTS.md` };
   if (req.deprecated) return { state: "stale", stale_reason: "requirement deprecated" };
-  if (ch.reqHash !== reqHash(req)) return { state: "stale", stale_reason: "requirement text changed since the challenge (MODIFY)" };
+  // What moved under the finding does not close it (C2: montana12 closed 9 of 12 this way, CH-012 a confirmed defect
+  // nobody fixed): it stays open, pending re-verification (`recheck` says what moved), until a verifier of a later
+  // round resolves it on that evidence or a person dismisses it.
+  const recheck = (why) => ({ state: "open", recheck: why });
+  if (ch.reqHash !== reqHash(req)) return recheck("requirement text changed since the challenge (MODIFY)");
   const evDir = String(evidenceDir).replace(/^\.\//, "").replace(/\/+$/, "");
   const ev = Array.isArray(ch.evidence) ? ch.evidence : [];
   for (const e of ev.filter((x) => x.sha256)) {
     const now = describeFile(root, path.resolve(root, String(e.path)), files);
-    if (!now.present || now.sha256 !== e.sha256) return { state: "stale", stale_reason: `capture ${e.path} changed` };
+    if (!now.present || now.sha256 !== e.sha256) return recheck(`capture ${e.path} changed`);
   }
   if (repo) {
     const paths = [...new Set((Array.isArray(ch.paths) && ch.paths.length ? ch.paths : ev.map((x) => x.path)).map(String))]
       .filter((p) => !under(p, [evDir]));
     const changed = paths.filter((p) => !unchangedSince(root, ch.head, [p], cache));
-    if (changed.length) return { state: "stale", stale_reason: `cited code changed since ${String(ch.head || "?").slice(0, 7)}: ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", …" : ""}` };
+    if (changed.length) return recheck(`cited code changed since ${String(ch.head || "?").slice(0, 7)}: ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", …" : ""}`);
   }
   return { state: "open" };
 }
@@ -640,8 +646,8 @@ export function challengeStates(root, challenges, reqs, records, opts = {}) {
 /** The ledger's view of one challenge (requirements[].challenges[]). */
 export const challengeView = (c) => ({ id: c.id, ac: c.ac, category: c.category, counter: c.counter, quote: c.quote, ...(c.why ? { why: c.why } : {}),
   evidence: c.evidence, verifier: c.verifier, head: c.head, at: c.at || null, state: c.state,
-  ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.dismissal ? { dismissal: c.dismissal } : {}),
-  ...(c.resolution ? { resolution: c.resolution } : {}) });
+  ...(c.stale_reason ? { stale_reason: c.stale_reason } : {}), ...(c.recheck ? { recheck: c.recheck } : {}),
+  ...(c.dismissal ? { dismissal: c.dismissal } : {}), ...(c.resolution ? { resolution: c.resolution } : {}) });
 
 /** Video ids a FASE gate asks for, from plan/fases/FASE-N-*.md: the WF-NNN of the header's `Workflows:` line (the
  *  user-facing workflows, written by plan-architect); without that line, the WF-NNN cited inside `## Demo`; else FASE-N.
@@ -1234,11 +1240,12 @@ export function renderReport(ledger) {
   const challenged = ledger.requirements.filter((r) => r.in_scope && (r.challenges || []).length);
   if (challenged.length) {
     o.push("", "## Adversarial challenges", "",
-      `Findings of the adversarial round (\`${CHALLENGES_FILE}\`) that sit next to the verdicts without changing them: \`open\` until the cited code or the requirement changes (\`stale\`), a verifier of a later round resolves it on changed evidence (\`resolved\`) or a person dismisses it. Gate \`adversarial_gate: ${ledger.adversarial_gate || "enforce"}\`. ${adversarialLine(ledger) || "No challenge is open."}`, "",
+      `Findings of the adversarial round (\`${CHALLENGES_FILE}\`) that sit next to the verdicts without changing them: \`open\` (pending re-verification once the cited code, capture or requirement text changed) until a verifier of a later round resolves it on changed evidence (\`resolved\`) or a person dismisses it; \`stale\` only when its requirement is deprecated. Gate \`adversarial_gate: ${ledger.adversarial_gate || "enforce"}\`. ${adversarialLine(ledger) || "No challenge is open."}`, "",
       "| Challenge | Requirement | Criterion | Category | Counter | State | Quote | Why | Evidence |", "|---|---|---|---|---|---|---|---|---|");
     for (const r of challenged) for (const c of r.challenges) {
       const state = c.state === "stale" ? `stale (${c.stale_reason})` : c.state === "dismissed" ? `dismissed by ${c.dismissal.by} (${c.dismissal.role}): ${c.dismissal.reason}`
-        : c.state === "resolved" ? `resolved by ${c.resolution.verifier} at ${String(c.resolution.head || "?").slice(0, 7)}: ${c.resolution.reason}` : "open";
+        : c.state === "resolved" ? `resolved by ${c.resolution.verifier} at ${String(c.resolution.head || "?").slice(0, 7)}: ${c.resolution.reason}`
+        : c.recheck ? `open, pending re-verification (${c.recheck})` : "open";
       o.push(`| ${c.id} | ${r.id} | AC${c.ac} | ${c.category} | ${c.counter} | ${cell(state)} | ${cell(`"${clip(c.quote)}"`)} | ${cell(c.why ? clip(c.why) : "—")} | ${cell((c.evidence || []).map((e) => e.line ? `${e.path}:${e.line}` : e.path).join(", "))} |`);
     }
   }

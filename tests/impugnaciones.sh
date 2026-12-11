@@ -27,7 +27,7 @@ jq -e '.challenges[] | select(.id == "CH-012") | .state == "open" and (.recheck 
   || bad "CH-012: $(jq -c '.challenges[] | select(.id == "CH-012") | {state, recheck, stale_reason}' <<< "$L")"
 [ "$(jq -r '.open' <<< "$L")" = 9 ] && [ "$(jq -r '.dismissed' <<< "$L")" = 3 ] \
   && ok "9 abiertas (pendientes de re-verificar) y 3 descartadas por persona" || bad "recuento: $(jq -c '{open, stale, resolved, dismissed}' <<< "$L")"
-[ "$(jq -r '.must_open | join(",")' <<< "$L")" = "REQ-F-002,REQ-F-003,REQ-F-004,REQ-F-005,REQ-F-008" ] \
+[ "$(jq -r '.must_open | sort | join(",")' <<< "$L")" = "REQ-F-002,REQ-F-003,REQ-F-004,REQ-F-005,REQ-F-008" ] \
   && ok "los Must con una impugnación pendiente cuentan como impugnados" || bad "must_open: $(jq -c .must_open <<< "$L")"
 G=$(node "$SDD" gate --json 2>/dev/null)
 [ "$(jq -r '.must_challenged' <<< "$G")" = 5 ] && jq -e '[.open_challenges[] | tostring] | any(test("CH-012"))' <<< "$G" >/dev/null \

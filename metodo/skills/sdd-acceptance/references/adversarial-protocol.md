@@ -175,9 +175,10 @@ git diff --cached --quiet || git commit -m "docs(acceptance): adversarial round 
 ```
 
 The verdicts do not change: a challenge sits next to the verdict (`requirements[].challenges[]`,
-`summary.must_challenged` in the ledger) until the code it cites changes (`stale`), the requirement changes, a
-verifier of a later round resolves it (`resolved`, §7b), or a person dismisses it. Only `open` ones count for the gate,
-the loop and `must_challenged`. Dismissing is a human record, made only after that person says so in this session (the
+`summary.must_challenged` in the ledger) until a verifier of a later round resolves it (`resolved`, §7b) or a person
+dismisses it. When the code or capture it cites, or the requirement text, changes it stays `open` with `recheck` (the
+reason): pending re-verification, it still counts; only a deprecated requirement makes it `stale`. `open` ones count
+for the gate, the loop and `must_challenged`. Dismissing is a human record, made only after that person says so in this session (the
 tool guard asks): `node "$SDD" accept record challenge-dismissal --challenge CH-NNN --reason TEXT --by NAME --role ROLE`.
 
 Resolving is the independent verifier's, never the implementer's: whoever fixed a finding does not certify the fix
@@ -214,7 +215,7 @@ quote and evidence, commit it, and route:
   `Source: ACCEPTANCE-ADVERSARIAL-FASE-{N}`, then `/sdd-task-implementer --fase N --new-tasks-only`.
 
 After the fixes are committed, run `--adversarial --fase N` again: the challenges whose cited code changed are
-`stale`, and the new round confirms whether each finding still holds. A fix often leaves the cited code alone (a new or
+`open` with `recheck` (pending re-verification), and the new round confirms whether each finding still holds. A fix often leaves the cited code alone (a new or
 stronger test elsewhere), so the challenge is still `open`: the round must close it one way or the other (§7b), or it
 stays open forever and a person has to dismiss by hand what was already fixed.
 
