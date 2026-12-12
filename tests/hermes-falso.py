@@ -26,6 +26,9 @@ if a == ["--version"]:   # $FALSO/version: otra versión (un «hermes update»)
     print(open(f"{T}/version").read().strip() if os.path.exists(f"{T}/version") else "Hermes Agent v1.0.2 (2026.9.24) · stable · local 750c82d8c6ea")
 elif a[:2] == ["plugins", "validate"]:
     print('{"ok": true}')
+elif a[:2] == ["gateway", "restart"]:   # el 1.0.2, sin terminal y con trabajo vivo: lo rechaza (gateway_lifecycle_guards.py)
+    print("✗ Refusing to restart the gateway: 1 live session would be interrupted\n  Let them finish, or interrupt them deliberately:")
+    sys.exit(1)
 elif a[-1:] == ["--help"]:
     print("--initial-status --until --monitor-script")
 elif a[:2] == ["profile", "list"]:
