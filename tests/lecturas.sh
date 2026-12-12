@@ -97,4 +97,15 @@ for h in read_file search_files terminal write_file patch execute_code; do
 done
 # ── el encargado: lee con las mismas herramientas (su terminal ya no llega a ~/.hermes)
 prohibidas encargado; permitidas encargado
+# ── con el Hermes probado: que pregunte de verdad a la guardia por esas dos herramientas y no devuelva el contenido
+if [ "$(hermes --version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada | cut -d' ' -f1)" ]; then
+  PY=$(head -1 "$(command -v hermes)" | sed 's/^#! *//'); P="$C/.hermes/profiles/sdd-ejecutor"
+  real() { ( cd "$R" && env HOME="$C" HERMES_HOME="$P" HERMES_DISABLE_LAZY_INSTALLS=1 TERMINAL_CWD="$R" "$@" ); }
+  poner() { [ "$2" != hooks.pre_tool_call ] || jq -n --argjson h "$3" '{hooks: {pre_tool_call: $h}}' > "$P/config.yaml"; }
+  ( HOME="$C"; rm -f "$P/shell-hooks-allowlist.json"; . "$ROOT/lib/perfiles.sh"; guardia sdd-ejecutor "bash $H/actual/metodo/hooks/sdd-executor-deny.sh" )
+  L=$(printf '%s\n' "read_file|$K" "read_file|~/.hermes/hermes-sdd/caja-token" "read_file|enlace-clave" "search_files|~/.hermes/hermes-sdd/notario" "search_files|src ~/.hermes/hermes-sdd/notario")
+  o=$(real "$PY" "$ROOT/tests/lecturas_hermes.py" --sin-gancho <<< "$L" 2>"$T/e"); [ "$(grep -c '^leida sí' <<< "$o")" = 5 ] && ok "Hermes de verdad, sin la guardia: las cinco enseñan el señuelo" || bad "Hermes sin guardia: $o $(tail -3 "$T/e")"
+  o=$(real "$PY" "$ROOT/tests/lecturas_hermes.py" <<< "$L" 2>"$T/e"); [ "$(grep -c '^negada no' <<< "$o")" = 5 ] && ok "Hermes de verdad, con la guardia: ninguna" || bad "Hermes con guardia: $o $(tail -3 "$T/e")"
+  o=$(real "$PY" "$ROOT/tests/lecturas_hermes.py" <<< "$(printf '%s\n' "read_file|requirements/REQUIREMENTS.md" "search_files|requirements")" 2>"$T/e"); [ "$(grep -c '^leida' <<< "$o")" = 2 ] && ok "y los requisitos del proyecto los lee" || bad "Hermes no lee el proyecto: $o $(tail -3 "$T/e")"
+else echo "SKIP sin el Hermes probado: no se comprueba que Hermes pregunte a la guardia por read_file y search_files"; fi
 exit $fail
