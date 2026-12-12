@@ -12,7 +12,8 @@ jq -e --arg p "$PERSONA" --arg c "$CANAL" --arg i "$ID" '.[$p] and ((.[$p].canal
   "$HOME_SDD/aprobadores.json" >/dev/null || { echo "ANULAR: $CANAL:$ID no es una identidad autorizada" >&2; exit 1; }
 git rev-parse -q --verify "refs/tags/fase-$FASE-accepted" >/dev/null || { echo "ANULAR: la FASE-$FASE no está aceptada" >&2; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "ANULAR: el árbol tiene cambios sin commit" >&2; exit 1; }
-NOMBRE=$(jq -r --arg p "$PERSONA" '.[$p].nombre // $p' "$HOME_SDD/aprobadores.json")
+NOMBRE=$(jq -r --arg p "$PERSONA" '.[$p] as $a | ($a.nombre // $p) as $n | if $a.tipo == "delegado" then "\($n), por delegación de \(.[$a.por // ""].nombre // $a.por // "?")"
+  elif $a.tipo == "regla" then "Regla \($n)" else $n end' "$HOME_SDD/aprobadores.json")
 ROL=$(jq -r --arg p "$PERSONA" '.[$p].rol' "$HOME_SDD/aprobadores.json")
 TS=$(date +%Y%m%d%H%M%S)
 node "$SDD" accept record fase-acceptance --fase "$FASE" --result rejected \

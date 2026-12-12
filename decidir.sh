@@ -11,6 +11,9 @@
 # decidió). Si el gateway no está en marcha, no se firma hasta que arranque.
 #
 # La identidad es la del usuario del sistema ($USER), que debe figurar en aprobadores.json como canal "local".
+# Un agente que decide por delegación entra con el mismo usuario que la persona: dice quién es con
+# HERMES_SDD_ACTOR=<clave de aprobadores.json> (una entrada «tipo»: «delegado», «por»: «<persona>», con su canal local)
+# y el tag sale «<agente>, por delegación de <persona>». Sin esa variable, decide la persona.
 # Queda registrado que la decisión no llegó por Telegram. La decisión pasa por el núcleo, como la de cualquier canal
 # (hsdd_nucleo.py decidir: puerta abierta, un verbo que la puerta ofrece, su motivo si lo pide, con el cerrojo del
 # índice), y el estado de la puerta solo cambia por sus transiciones (hsdd_nucleo.py transicion).

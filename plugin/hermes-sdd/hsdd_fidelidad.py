@@ -181,7 +181,8 @@ def congelables(repo: Path, ref: str) -> list[str]:
 
 
 def _es_jev(r: dict) -> bool:
-    return bool(re.search(r"\bjev\b", f"{r.get('by', '')}", re.I) or re.search(r"agente autom", f"{r.get('role', '')}", re.I))
+    # (y una regla, del arnés o de aprobadores.json: el notario la firma como «Regla <nombre>»)
+    return bool(re.search(r"\bjev\b|^regla ", f"{r.get('by', '')}", re.I) or re.search(r"(agente|regla) autom", f"{r.get('role', '')}", re.I))
 
 
 def autorizaciones(repo: Path) -> list[dict]:

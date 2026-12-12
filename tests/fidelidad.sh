@@ -77,6 +77,9 @@ autorizado firmado tests/reglas.test.js && ok "con test-edit firmado por una per
 autoriza g2 Q-task-implementer-003 "Jev (jev-1)" "Agente automático (modo auto)" tests/otro.test.js
 printf "it('b', () => { expect(3).toBe(3) })\n" > tests/otro.test.js; git commit -qam "test: jev"
 ! autorizado jev tests/otro.test.js && ok "Jev no puede autorizar editar un test (art. 12)" || bad "jev"
+autoriza g2r Q-task-implementer-003 "Regla puerta-limpia" "Regla automática (modo auto)" tests/otro.test.js
+printf "it('b', () => { expect(5).toBe(5) })\n" > tests/otro.test.js; git commit -qam "test: porregla"
+! autorizado porregla tests/otro.test.js && ok "…ni una regla, que ahora firma con su nombre" || bad "regla"
 # Jev SÍ puede autorizar ENDURECER (test-edit con tighten): si la edición comprueba más, vale; si afloja (quita una
 # aserción), queda autorizado pero grave, y la puerta la decide una persona
 autoriza_end() {  # autoriza_end <gate> <pregunta> <ficheros…>: como firmar.sh con efecto endurecer-test elegido por Jev

@@ -13,6 +13,27 @@ canal ──gesto──▶ hsdd_nucleo.decidir(puerta, verbo, texto, persona, ca
 gateway ─────────▶ firmar.sh (notario)  ──▶ registro, commit, tag, tarjeta, siguiente tramo
 ```
 
+## Quién decide: persona, delegado o regla
+
+Cada entrada de `aprobadores.json` dice qué es quien decide. No cambia lo que puede decidir, sino lo que queda firmado:
+
+| `tipo` | Qué es | Qué dice el tag |
+|---|---|---|
+| `persona` (por defecto) | la persona | `Accepted-by: Ana` · `Actor-type: persona` |
+| `delegado` | un agente que decide `por` una persona (obligatorio) | `Accepted-by: Claude, por delegación de Ana` · `Actor-type: delegado` |
+| `regla` | una regla automática | `Accepted-by: Regla <nombre>` · `Actor-type: regla` |
+
+```json
+{"ana": {"tipo": "persona", "nombre": "Ana", "rol": "Cliente", "canales": {"telegram": "111", "local": "ana"}},
+ "claude": {"tipo": "delegado", "por": "ana", "nombre": "Claude (supervisor)", "rol": "Agente", "canales": {"local": "ana"}}}
+```
+
+En el canal `local` el agente y la persona son el mismo usuario del sistema: el agente dice quién es con
+`HERMES_SDD_ACTOR=claude bash decidir.sh <puerta> acepto`. Sin la variable decide la primera entrada que tenga esa
+identidad. Es una declaración, no una prueba: si el agente no la pone, consta la persona. Las reglas que firman en
+nombre de Jev ([docs/jev.md](jev.md)) salen también como `Regla <nombre>`, y lo que juzga el modelo, como `Jev (…)`
+con `Actor-type: jev`.
+
 ## Canales disponibles
 
 | Canal | Identidad | Fuerza | Dónde |

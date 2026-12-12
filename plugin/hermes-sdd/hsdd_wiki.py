@@ -254,7 +254,7 @@ def proceso(repo: Path, W: Path, hoy: str) -> int:
         except ValueError:
             pass
     n = 0
-    quien = lambda d: ("una regla de Jev" if d.get("persona") == "jev" and "regla" in (d.get("resultado") or "")
+    quien = lambda d: ("una regla de Jev" if d.get("persona") == "jev" and "regla" in (d.get("resultado") or "").lower()
                        else "Jev" if d.get("persona") == "jev" else "la persona" + (f" ({d['canal']})" if d.get("canal") else ""))
     # cronología
     filas = []

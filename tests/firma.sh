@@ -73,5 +73,15 @@ out=$(bash "$ROOT/firmar.sh" "$R" p8 2>&1)
 tag requirements-v2.5 | grep -qx "Approved-by: Regla cambio-por-respuestas" && tag requirements-v2.5 | grep -qx "Actor-type: regla" \
   && tag requirements-v2.5 | grep -qx "Approver-role: Regla automática (modo auto)" \
   && ok "una regla del arnés: el tag dice cuál («Regla cambio-por-respuestas»), no «Jev (regla)»" || bad "regla de Jev: $out $(tag requirements-v2.5 | head -8)"
+python3 - "$ROOT" <<'P' && ok "Telegram lo dice claro: «la regla «x»», en las dos formas del resumen" || bad "resumen en Telegram"
+import sys, re, pathlib
+src = pathlib.Path(sys.argv[1], "plugin/hermes-sdd/canal_telegram.py").read_text()
+subs = [l.strip() for l in src.splitlines() if l.strip().startswith('principal = re.sub(r"Regla ')]
+for a, b in (("Requisitos v1 aprobados por Regla x-y (Regla automática (modo auto))", "Requisitos v1 aprobados por la regla «x-y»"),
+             ("Plan conforme (Regla plan-sin-avisos, Regla automática (modo auto))", "Plan conforme (la regla «plan-sin-avisos»)")):
+    e = {"re": re, "principal": a}
+    for l in subs: exec(l, e)
+    assert e["principal"] == b, e["principal"]
+P
 # PASO-2
 exit $fail

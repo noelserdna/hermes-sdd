@@ -209,12 +209,19 @@ def indice(gid: str) -> Path:
     return HOME / "puertas" / f"{gid}.json"
 
 
-def persona_de(canal: str, ident) -> tuple:
-    """Persona de aprobadores.json cuya identidad en `canal` es `ident` → (clave, datos) o (None, None)."""
-    for clave, p in (leer(HOME / "aprobadores.json", {}) or {}).items():
-        if str(p.get("canales", {}).get(canal, "")) == str(ident) and str(ident):
-            return clave, p
-    return None, None
+def personas_de(canal: str, ident) -> dict:
+    """Entradas de aprobadores.json cuya identidad en `canal` es `ident`. Puede haber más de una: en el canal local, una
+    persona y el agente que decide por ella («tipo»: «delegado») entran con el mismo usuario del sistema."""
+    return {clave: p for clave, p in (leer(HOME / "aprobadores.json", {}) or {}).items()
+            if str(p.get("canales", {}).get(canal, "")) == str(ident) and str(ident)}
+
+
+def persona_de(canal: str, ident, como: str = "") -> tuple:
+    """Quién es `ident` en `canal` → (clave, datos) o (None, None). Con `como` (decidir.sh: HERMES_SDD_ACTOR), esa
+    entrada y solo si la identidad es suya; si no, la primera."""
+    suyas = personas_de(canal, ident)
+    clave = como or next(iter(suyas), None)
+    return (clave, suyas[clave]) if clave in suyas else (None, None)
 
 
 def respuestas(puerta: dict) -> dict:
@@ -352,7 +359,7 @@ def decidir(gid: str, verbo: str, texto: str, persona: str, canal: str, ident: s
             raise Rechazo("No conozco esta puerta")
         if puerta.get("estado") != "abierta":
             raise Rechazo("Esta puerta ya está resuelta")
-        if persona_de(canal, ident)[0] != persona:
+        if persona not in personas_de(canal, ident):
             raise Rechazo("No estás autorizado para decidir esta puerta")
         opcion = next((o for o in puerta.get("opciones", []) if o["verbo"] == verbo and verbo != "ver"), None)
         if not opcion:
@@ -572,6 +579,17 @@ def graves_jev(puerta: dict) -> int:
     return int(enc.get("graves") or 0)
 
 
+# Las reglas que firman sin preguntar al modelo: nombre (lo que queda en el tag: «Regla <nombre>») → por qué vale
+REGLAS_JEV = {
+    "ruta-fijada": "la ruta la fijó el cliente al crear el proyecto",
+    "cambio-por-respuestas": "el cambio sale de respuestas que la persona ya eligió",
+    "respuestas-recomendadas": "las respuestas recomendadas: la persona delegó en ellas",
+    "plan-sin-avisos": "plan sin avisos graves de la revisión",
+    "puerta-limpia": "sin bloqueo, sin tests tocados, sin inspecciones ni avisos graves",
+    "primer-fallo": "primer fallo de la etapa",
+}
+
+
 def regla_jev(puerta: dict) -> tuple[str, str] | None:
     """(verbo, regla) cuando la decisión no necesita juicio: una regla la firma en nombre de Jev, con la misma ventana
     para deshacer, sin preguntar al modelo. None: lo juzga Jev (requisitos iniciales, ruta no fijada, mantenimiento).
@@ -581,17 +599,17 @@ def regla_jev(puerta: dict) -> tuple[str, str] | None:
     tipo, ops = puerta.get("tipo"), verbos_jev(puerta)
     if tipo == "ruta":
         fijada = next((o["verbo"] for o in puerta.get("opciones") or [] if o.get("fijada") and o["verbo"] in ops), None)
-        return (fijada, "la ruta la fijó el cliente al crear el proyecto") if fijada else None
+        return (fijada, REGLAS_JEV["ruta-fijada"]) if fijada else None
     if tipo == "requisitos" and puerta.get("por_respuestas") and "acepto" in ops:
-        return "acepto", "el cambio sale de respuestas que la persona ya eligió"
+        return "acepto", REGLAS_JEV["cambio-por-respuestas"]
     if tipo == "preguntas" and "respondo" in ops:
-        return "respondo", "las respuestas recomendadas: la persona delegó en ellas"
+        return "respondo", REGLAS_JEV["respuestas-recomendadas"]
     if tipo == "plan" and "conforme" in ops:
-        return "conforme", "plan sin avisos graves de la revisión"
+        return "conforme", REGLAS_JEV["plan-sin-avisos"]
     if tipo in ("fase", "entrega") and "acepto" in ops:
-        return "acepto", "sin bloqueo, sin tests tocados, sin inspecciones ni avisos graves"
+        return "acepto", REGLAS_JEV["puerta-limpia"]
     if tipo == "fallo" and "reintento" in ops:
-        return "reintento", "primer fallo de la etapa"
+        return "reintento", REGLAS_JEV["primer-fallo"]
     return None
 
 
@@ -689,6 +707,7 @@ def aplicar_jev(gid: str, juicio: dict) -> dict:
             escribir(idx, puerta)
             return puerta
         prueba = {"modelo": juicio.get("modelo", ""), "p": f"{float(juicio['p']):.3f}", "modo": modo, "regla": juicio.get("regla", ""),
+                  "nombre_regla": next((n for n, r in REGLAS_JEV.items() if r == juicio.get("regla")), ""),
                   "demo": "no vista" if puerta.get("tipo") == "fase" or puerta.get("unica") else ""}
         return _registrar(idx, puerta, juicio["choice"], "",
                           {"persona": JEV, "canal": JEV, "id": juicio.get("modelo") or "jev"},
@@ -902,9 +921,10 @@ if __name__ == "__main__":   # CLI del notario y de jev.sh
             sys.exit(0)
         if a[:1] == ["decidir"]:          # decidir <puerta> <verbo> <texto> <canal> <id> [prueba-json]: lo que hace un canal
             gid, verbo, texto, canal, ident = a[1:6]
-            persona = persona_de(canal, ident)[0]
+            como = os.environ.get("HERMES_SDD_ACTOR", "")
+            persona = persona_de(canal, ident, como)[0]
             if not persona:
-                raise Rechazo(f"{ident} no está en aprobadores.json con canal {canal}")
+                raise Rechazo(f"{ident} no está en aprobadores.json con canal {canal}" + (f" como «{como}»" if como else ""))
             # Sin [ventana]: decidir.sh firma en el acto (el gateway no firma el canal local) y la ventana solo aparta al
             # gateway. Con [ventana] (decidir.sh --en): segundos para deshacer, o «config» (la de nuevo.sh config
             # --deshacer); al vencer la firma el gateway, como las de Telegram.
@@ -921,9 +941,10 @@ if __name__ == "__main__":   # CLI del notario y de jev.sh
             sys.exit(0)
         if a[:1] == ["deshacer"]:         # deshacer <puerta> <canal> <id>: vuelve a «abierta» mientras no esté firmada
             gid, canal, ident = a[1:4]
-            persona = persona_de(canal, ident)[0]
+            como = os.environ.get("HERMES_SDD_ACTOR", "")
+            persona = persona_de(canal, ident, como)[0]
             if not persona:
-                raise Rechazo(f"{ident} no está en aprobadores.json con canal {canal}")
+                raise Rechazo(f"{ident} no está en aprobadores.json con canal {canal}" + (f" como «{como}»" if como else ""))
             dec = (leer(indice(gid), {}) or {}).get("decision") or {}
             if dec.get("actor", {}).get("canal") == "local" and not (leer(indice(gid), {}) or {}).get("firma_gateway"):
                 raise Rechazo("Ya no se puede deshacer: decidir.sh sin --en la firma en el acto")

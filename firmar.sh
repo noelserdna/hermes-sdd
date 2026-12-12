@@ -7,7 +7,8 @@
 #
 # Lee   <repo>/.sdd/hermes/puertas/<puerta>.json     (lo escribe puerta.sh: tipo, fase, tablero, tarjeta, sha mostrado)
 #       <repo>/.sdd/hermes/decisiones/<puerta>.json  (lo escribe un adaptador de canal: verbo, texto, persona, prueba)
-#       $HERMES_SDD_HOME/aprobadores.json            (personas autorizadas y sus identidades por canal)
+#       $HERMES_SDD_HOME/aprobadores.json            (personas autorizadas y sus identidades por canal; «tipo»: persona,
+#                                                     delegado «por» una persona, o regla: así queda en el tag)
 # Deja  $HERMES_SDD_HOME/actas/<tablero>/<puerta>.json con los pasos hechos. Si se corta, la siguiente llamada
 #       retoma desde el último paso (cada paso comprueba si ya está hecho antes de repetirlo).
 #
@@ -182,15 +183,32 @@ if ! hecho validado; then
     [ "$PERSONA" = jev ] || fallo "una decisión del canal jev debe ser de jev, no de '$PERSONA'"
     MODO=$(HERMES_SDD_HOME="$HOME_SDD" python3 "$ROOT/plugin/hermes-sdd/hsdd_nucleo.py" permite-jev "$PUERTA" "$VERBO" "$(d .prueba.p)" 2>&1) ||
       fallo "Jev no puede decidir esta puerta: $MODO"
-    ROL="Agente automático (modo $MODO)"; NOMBRE="Jev ($ID)"
+    ROL="Agente automático (modo $MODO)"; NOMBRE="Jev ($ID)"; ACTOR=jev
+    # Si no juzgó el modelo sino una regla del arnés (hsdd_nucleo.REGLAS_JEV), se firma con el nombre de la regla
+    if [ -n "$(d .prueba.regla)" ]; then
+      ACTOR=regla; ROL="Regla automática (modo $MODO)"; NOMBRE="Regla $(d '.prueba.nombre_regla // .prueba.regla')"
+    fi
   else
   # La persona existe y la identidad del canal es la suya
   [ -f "$HOME_SDD/aprobadores.json" ] || fallo "falta $HOME_SDD/aprobadores.json"
   jq -e --arg p "$PERSONA" --arg c "$CANAL" --arg i "$ID" \
     '.[$p] and ((.[$p].canales[$c] // "") | tostring) == $i' "$HOME_SDD/aprobadores.json" >/dev/null ||
     fallo "$CANAL:$ID no es una identidad autorizada de '$PERSONA'"
-  ROL=$(jq -r --arg p "$PERSONA" '.[$p].rol' "$HOME_SDD/aprobadores.json")
+  ROL=$(jq -r --arg p "$PERSONA" '.[$p].rol // empty' "$HOME_SDD/aprobadores.json")
   NOMBRE=$(jq -r --arg p "$PERSONA" '.[$p].nombre // $p' "$HOME_SDD/aprobadores.json")
+  # Qué es quien decide («tipo»): persona (por defecto), delegado (un agente que decide «por» una persona) o regla. No
+  # cambia qué puede decidir cada uno; cambia lo que queda escrito: en todo lo firmado consta «X, por delegación de Y»
+  # o «Regla X», nunca la persona a secas (montana12: las 7 FASEs, decididas por el agente, dicen «Cliente»)
+  ACTOR=$(jq -r --arg p "$PERSONA" '.[$p].tipo // "persona"' "$HOME_SDD/aprobadores.json")
+  case "$ACTOR" in
+    persona) ROL=${ROL:-Cliente} ;;
+    delegado)
+      POR=$(jq -r --arg p "$PERSONA" '(.[$p].por // "") as $q | if $q == "" then "" else (.[$q].nombre // $q) end' "$HOME_SDD/aprobadores.json")
+      [ -n "$POR" ] || fallo "'$PERSONA' es un delegado y aprobadores.json no dice por quién decide (campo «por»)"
+      NOMBRE="$NOMBRE, por delegación de $POR"; ROL=${ROL:-Delegado} ;;
+    regla) NOMBRE="Regla $NOMBRE"; ROL=${ROL:-Regla automática} ;;
+    *) fallo "'$PERSONA' tiene en aprobadores.json un tipo que no existe ('$ACTOR'): persona, delegado o regla" ;;
+  esac
   fi
   # La decisión es posterior a la puerta
   [ ! "$(d .at)" \< "$(p .creada)" ] || fallo "la decisión es anterior a la puerta"
@@ -279,12 +297,13 @@ if ! hecho validado; then
     else gate_entrega >/dev/null 2>&1 || rc=$?; fi
     [ "$rc" = 0 ] || [ "$rc" = 3 ] || fallo "la puerta de calidad sale con $rc: solo se admite rechazo"
   fi
-  t=$(mktemp); jq --arg r "$ROL" --arg n "$NOMBRE" --arg h "$(git rev-parse HEAD)" --arg g "${rc:-}" \
-    '.rol=$r | .nombre=$n | .head=$h | .gate_exit=$g' "$ACTA" > "$t" && mv "$t" "$ACTA"
+  t=$(mktemp); jq --arg r "$ROL" --arg n "$NOMBRE" --arg h "$(git rev-parse HEAD)" --arg g "${rc:-}" --arg a "$ACTOR" \
+    '.rol=$r | .nombre=$n | .actor=$a | .head=$h | .gate_exit=$g' "$ACTA" > "$t" && mv "$t" "$ACTA"
   marcar validado
   rm -rf "$BKP"; BKP=""   # validado: lo registrado se queda (y se commitea en el paso siguiente)
 fi
 ROL=$(jq -r .rol "$ACTA"); NOMBRE=$(jq -r .nombre "$ACTA"); HEAD0=$(jq -r .head "$ACTA")
+ACTOR=$(jq -r --arg c "$CANAL" '.actor // (if $c == "jev" then "jev" else "persona" end)' "$ACTA")   # (acta de un arnés anterior: sin «actor»)
 # 1d. commits de lo registrado al validar (inspecciones o exenciones). Si se corta antes, el reintento los hace.
 if [ "$REVISADO" = true ] && ! hecho inspeccion; then
   git add acceptance/decisions.jsonl 2>/dev/null || true
@@ -460,10 +479,10 @@ case "$TIPO:$VERBO" in
         sed -i.bak -E "/^> \*\*Status:\*\*/a\\
 > **Approved by:** $NOMBRE ($ROL), $HOY" requirements/REQUIREMENTS.md
       fi
-      # Ejemplos revisados (lint --needs: examples-not-reviewed): los firma la persona que aprueba; si aprueba Jev, nadie
+      # Ejemplos revisados (lint --needs: examples-not-reviewed): los firma la persona que aprueba; si aprueba Jev o una regla, nadie
       # los ha revisado y la firma anterior (de otra versión) se quita
       sed -i.bak -E '/^> \*\*(Ejemplos revisados por|Examples reviewed by):?\*\*/d' requirements/REQUIREMENTS.md
-      if [ "$CANAL" != jev ]; then
+      if [ "$CANAL" != jev ] && [ "$ACTOR" != regla ]; then
         sed -i.bak -E "/^> \*\*Approved by:\*\*/a\\
 > **Ejemplos revisados por:** $NOMBRE ($ROL), $HOY" requirements/REQUIREMENTS.md
       fi
@@ -481,6 +500,7 @@ case "$TIPO:$VERBO" in
 
 Approved-by: $NOMBRE
 Approver-role: $ROL
+Actor-type: $ACTOR
 Approved-on: $HOY
 Channel: $CHANNEL
 Requirements-sha256: $(sha256 requirements/REQUIREMENTS.md)
@@ -552,6 +572,7 @@ Kanban-Task: $BOARD/$TASK"
 
 Accepted-by: $NOMBRE
 Approver-role: $ROL
+Actor-type: $ACTOR
 Channel: $CHANNEL
 Demo: none
 Commit: $HEAD0
@@ -606,6 +627,7 @@ Kanban-Task: $BOARD/$TASK"
 
 Accepted-by: $NOMBRE
 Approver-role: $ROL
+Actor-type: $ACTOR
 Channel: $CHANNEL
 Commit: $HEAD0
 Acceptance: global gate exit $(jq -r '.gate_exit // "?"' "$ACTA"); result $RES${TEXTO:+; notes: $TEXTO}
@@ -614,6 +636,7 @@ Kanban-Task: $BOARD/$TASK"
 
 Accepted-by: $NOMBRE
 Approver-role: $ROL
+Actor-type: $ACTOR
 Channel: $CHANNEL
 Commit: $HEAD0
 Acceptance: global gate exit $(jq -r '.gate_exit // "?"' "$ACTA")${TEXTO:+; notes: $TEXTO}
@@ -797,11 +820,11 @@ IDX="$HOME_SDD/puertas/$GATE.json"   # índice que leen los canales: la puerta q
 # si Jev decidió después de que una persona le quitara una decisión anterior, y el texto que acompañó
 if ! hecho historial; then
   jq -nc --slurpfile p "$PUERTA" --slurpfile d "$DECISION" --slurpfile i "$IDX" --arg v "$VERBO" --arg r "$RESUMEN" \
-    --arg g "$GATE" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    --arg g "$GATE" --arg ac "$ACTOR" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     def seg($a): ($a // "" | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch null);
     $p[0] as $p | $d[0] as $d | ($i[0] // {}) as $i |
     {ts: $ts, puerta: $g, tipo: $p.tipo, fase: ($p.fase // null), verbo: $v, persona: $d.actor.persona,
-     canal: $d.actor.canal, texto: ($d.texto // ""), resultado: $r,
+     actor: $ac, canal: $d.actor.canal, texto: ($d.texto // ""), resultado: $r,
      segundos_hasta_decidir: (if seg($d.at) and seg($p.creada) then seg($d.at) - seg($p.creada) else null end),
      segundos_mirando: ($i.decision.dwell_s // null), jev_vetado: ($i.jev_vetado != null),
      bloqueada: ($i.bloqueo // false)}' >> .sdd/hermes/puertas.jsonl 2>/dev/null || true

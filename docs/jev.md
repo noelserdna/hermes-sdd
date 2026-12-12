@@ -107,7 +107,9 @@ El notario firma la decisión de Jev como de Jev, nunca como tuya:
 - el commit y el diario dicen `Jev (jev-latest)`, con rol `Agente automático (modo auto)`;
 - el tag (`requirements-v*`, `fase-N-accepted`, `entrega-N`) lleva `Accepted-by: Jev (…)` y
   `Channel: jev:… p:0.94 modo:auto`;
-- `REQUIREMENTS.md` queda con `Approved by: Jev (…)`.
+- `REQUIREMENTS.md` queda con `Approved by: Jev (…)`;
+- si no juzgó el modelo sino una regla, el tag dice cuál: `Accepted-by: Regla puerta-limpia` y `Actor-type: regla`
+  (los nombres, en `REGLAS_JEV` de `hsdd_nucleo.py`).
 
 Así, mirando un tag sabes si lo aceptó una persona o un modelo. El notario vuelve a comprobar el modo al firmar: si
 pasas un proyecto de `auto` a `consejo` mientras una decisión de Jev espera su firma, no se firma.

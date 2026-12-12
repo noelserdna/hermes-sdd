@@ -93,6 +93,9 @@ def _resultado_claro(resumen: str, firma: dict | None = None) -> str:
     principal = principal.replace(" (acepto)", "").replace(" (completo)", ", haciéndolo todo")
     principal = re.sub(r"Jev \([^()]*\) \(Agente automático \(modo (\w+)\)\)", r"Jev, en modo \1", principal)
     principal = principal.replace("Jev, en modo auto", "Jev, en modo automático")
+    # «aprobados por Regla x (Regla automática (modo auto))» y «Plan conforme (Regla x, Regla automática (modo auto))»
+    principal = re.sub(r"Regla ([\w-]+) \(Regla automática(?: \(modo \w+\))?\)", r"la regla «\1»", principal)
+    principal = re.sub(r"Regla ([\w-]+), Regla automática(?: \(modo \w+\))?", r"la regla «\1»", principal)
     if firma:
         negativo = bool(firma.get("negativo"))
     else:   # compatibilidad: puertas firmadas sin «firma» (el texto de la persona podía engañar a esta expresión)
