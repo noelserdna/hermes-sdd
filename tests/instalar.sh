@@ -89,6 +89,21 @@ rm -f "$E/shell-hooks-allowlist.json"; o=$(bash "$ROOT/lib/comprobar-hermes.sh")
 echo "$o" | grep -q "^AVISO.*sdd-estacion.*guardia" && ok "comprobar-hermes avisa si la guardia no está aprobada" || bad "guardia sin aprobar, sin aviso"
 bash "$ROOT/instalar.sh" >/dev/null 2>&1; bash "$ROOT/lib/comprobar-hermes.sh" | grep -q "^AVISO.*guardia" && bad "reinstalar no repone la guardia" || ok "y reinstalar la repone"
 
+# 2b4. SE-8: sin nadie delante, lo que pediría permiso se deniega. Hoy es el valor de fábrica de Hermes, pero «approvals test»
+#      no mira estos modos (medido con la 1.0.2: con approve, la estación puede lanzar rm -rf y el test sigue diciendo 2)
+for p in sdd-estacion sdd-ejecutor; do
+  jq --arg p "$p" '.perfiles[$p].approvals += {cron_mode: "approve", single_query_mode: "approve", unattended_mode: "approve"}' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"; done
+bash "$ROOT/lib/comprobar-hermes.sh" | grep -q "^AVISO.*sdd-estacion.*single_query_mode" && ok "un modo desatendido en approve: comprobar-hermes lo avisa" || bad "single_query_mode en approve, sin aviso"
+bash "$ROOT/instalar.sh" >/dev/null 2>&1
+for p in sdd-estacion sdd-ejecutor; do
+  [ "$(jq -c --arg p "$p" '.perfiles[$p].approvals | [.cron_mode, .single_query_mode, .unattended_mode]' "$T/conf.json")" = '["deny","deny","deny"]' ] \
+    && ok "$p: los tres modos desatendidos, en deny" || bad "$p: modos $(jq -c --arg p "$p" '.perfiles[$p].approvals | del(.deny)' "$T/conf.json")"; done
+# escritos en el perfil, no heredados: si un «hermes update» cambia el valor de fábrica, no cambia el del perfil
+Y="$HOME/.hermes/profiles/sdd-estacion/config.yaml"; printf 'approvals:\n  deny: []\n' > "$Y"; : > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
+[ "$(grep -c -- "-p sdd-estacion config set approvals\..*_mode deny" "$T/log")" = 3 ] && ok "si el deny es solo el de fábrica, lo escribe" || bad "no lo fija: $(grep 'config set' "$T/log")"
+printf 'approvals:\n  cron_mode: deny\n  single_query_mode: deny\n  unattended_mode: deny\n' > "$Y"; : > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
+grep -q "config set" "$T/log" && bad "ya fijado, vuelve a escribir: $(grep 'config set' "$T/log")" || ok "ya escrito, no se toca"; rm -f "$Y"
+
 # 2c. SE-6: tras un «hermes update» el arnés no cambia, pero lo que usa de Hermes puede haber cambiado: se comprueba en
 #     cada instalación, y se dice si la versión no es la probada
 o=$(bash "$ROOT/instalar.sh" 2>&1)
