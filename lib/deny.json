@@ -1,0 +1,6 @@
+{
+  "_": "Órdenes que un perfil del arnés nunca lanza: approvals.deny de Hermes (globs, sin mayúsculas, contra la orden entera y contra cada orden que contiene). Única fuente para instalar.sh y encargado.sh (deny_de, en lib/perfiles.sh, añade la carpeta y el nombre de la clave del notario). Son texto, no contención: un comodín o un alias los esquiva; por eso cada perfil lleva además su guardia. «git -* tag *» cubre -c, -C y cualquier opción delante; a cambio para también un «git -C … commit» cuyo mensaje diga « tag ». «.env» solo como nombre de fichero: process.env no cuenta.",
+  "comun": ["*accept record*", "*update-ref*", "*route --write*", "*git push*", "*firmar.sh*", "*decidir.sh*", "*jev.sh*", "*nuevo.sh*", "*hsdd_nucleo.py*", "*jev.json*", "*sdd.json*", "*hermes kanban*", "*sqlite3*", "*ssh-keygen*sign*", "*[!a-z0-9_].env*", "*caja-token*"],
+  "trabajo": ["*git tag*", "git -* tag *", "git -* push*", "*hsdd_proyectos.py*"],
+  "encargado": ["*lanzar.sh*", "*etapa.sh*", "*aprobadores.json*"]
+}

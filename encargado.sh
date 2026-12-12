@@ -220,8 +220,7 @@ case "$CMD" in
     poner "$P" curator.enabled false; poner "$P" skills.write_approval true
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
     poner "$P" skills.index_desc_limit 300   # las descripciones enteras en el índice (Hermes las corta a 60)
-    poner "$P" approvals.deny \
-      '["*accept record*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*lanzar.sh*","*etapa.sh*","*hsdd_nucleo.py*","*jev.json*","*sdd.json*","*aprobadores.json*","*hermes kanban*","*sqlite3*"]'
+    DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
     GUARDIA="python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
     poner "$P" hooks.pre_tool_call \
       "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"$GUARDIA\",\"timeout\":10,\"fail_closed\":true}]"

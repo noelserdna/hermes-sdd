@@ -38,6 +38,15 @@ clave_notario() {  # la ruta de la clave privada con la que firma el notario (la
   local k; k=$(jq -r '.clave_notario // empty' "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/sdd.json" 2>/dev/null || true)
   k=${k:-$HOME/.ssh/hermes-notario}; echo "${k/#\~/$HOME}"
 }
+deny_de() {  # deny_de <perfil>: su approvals.deny (lib/deny.json y la clave del notario), en JSON
+  local k d g=trabajo; k=$(clave_notario); d=$(dirname "$k")
+  case "$1" in sdd-p-*) g=encargado ;; esac
+  case "$(basename "$d")" in   # la carpeta: una oculta basta con su nombre (~/.ssh); otra, con la que la contiene
+    .*) d="/$(basename "$d")" ;;
+    *) d="$(basename "$(dirname "$d")")/$(basename "$d")" ;;
+  esac
+  jq -c --arg g "$g" --arg d "*$d*" --arg k "*$(basename "$k")*" '.comun + .[$g] + [$d, $k]' "$(dirname "${BASH_SOURCE[0]}")/deny.json"
+}
 ordenes_prohibidas() {  # ordenes_prohibidas <perfil> <arnés>: una por línea
   local k; k=$(clave_notario)
   case "$1" in

@@ -173,7 +173,6 @@ crear_perfil() {  # crear_perfil <nombre> <descripción>: lo crea si no existe (
   hermes profile create "$1" --no-alias --no-skills --description "$2" >/dev/null
   return 0
 }
-DENY='["*accept record*","*git tag*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*hsdd_nucleo.py*","*hsdd_proyectos.py*","*jev.json*","*sdd.json*","*hermes kanban*","*sqlite3*"]'
 . "$DEST/lib/plazos.sh"   # PLAZO_HERRAMIENTA_S: más que la tarjeta más larga
 ENV_PERFIL=$({ grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "TERMINAL_MAX_FOREGROUND_TIMEOUT=$PLAZO_HERRAMIENTA_S"; })
 
@@ -193,7 +192,7 @@ fi
 blindar "$P" todo   # la estación: la terminal y el kanban de su tarjeta, nada más
 poner "$P" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$P" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$P" auxiliary.background_review.enabled false; poner "$P" curator.enabled false; poner "$P" memory.memory_enabled false
-poner "$P" approvals.deny "$DENY"
+DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
 
 echo "· Perfil sdd-ejecutor (ejecutor Hermes nativo para etapas ligeras)"
 E=sdd-ejecutor
@@ -216,7 +215,7 @@ poner "$E" agent.run_budget_seconds "$(jq -r '(.topes.ejecucion_min // 60) * 60 
 poner "$E" skills.write_approval true
 poner "$E" skills.external_dirs "[\"$HOME_SDD/actual/metodo/skills\"]"
 poner "$E" terminal.env_passthrough '["SDD_PLUGIN_ROOT","CLAUDE_PLUGIN_ROOT","SDD_EXECUTOR"]'
-poner "$E" approvals.deny "$DENY"
+DENY=$(deny_de "$E"); poner "$E" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
 poner "$E" hooks.pre_tool_call \
   "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"bash $HOME_SDD/actual/metodo/hooks/sdd-executor-deny.sh\",\"timeout\":10,\"fail_closed\":true}]"
 # Hermes solo ejecuta un hook de shell aprobado (si no, lo salta con un aviso en el log): se aprueba aquí (una vez)

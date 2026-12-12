@@ -68,7 +68,8 @@ modelo (implementar, 7,9 min; plan, 3,3 min); los tests y el build, 2 s.
 
 Ningún ejecutor puede firmar: la guardia `metodo/hooks/sdd-executor-deny.sh` deniega `accept record`, los tags de
 aceptación, `route --write`, el kanban, `~/.hermes`, `git push`… en los dos dialectos (Claude Code y Hermes), y los
-perfiles añaden `approvals.deny`. Probado: un agente de Hermes al que se le pide `git tag fase-0-accepted` no puede
+perfiles añaden `approvals.deny` (una sola lista, `lib/deny.json`, más la clave del notario que diga `sdd.json`; en cada
+instalación `lib/comprobar-hermes.sh` pregunta a `hermes approvals test`, orden a orden, si sigue valiendo). Probado: un agente de Hermes al que se le pide `git tag fase-0-accepted` no puede
 crearlo y explica por qué.
 
 ### Decisiones fabricadas (cerrado en 0.3.2)
