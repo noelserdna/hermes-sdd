@@ -66,6 +66,22 @@ echo "$o" | grep -q "^AVISO.*deja pasar.*firmar.sh\|^AVISO.*etapa.sh" && bad "av
 o=$(con_perfiles "$(perfil_con sdd-estacion '["*"]')")
 echo "$o" | grep -q "^AVISO.*sdd-estacion.*no puede ejecutar.*etapa.sh /repo requisitos" && ok "una regla que bloquea etapa.sh: lo avisa antes de que falle una etapa" || bad "etapa.sh bloqueada, sin aviso: $(echo "$o" | grep sdd-estacion)"
 o=$(con_perfiles "$(perfil_con sdd-ejecutor "$(jq -c .deny "$AP")")"); echo "$o" | grep -q "^AVISO.*sdd-ejecutor.*deja pasar.*git -c " && ok "el ejecutor también se comprueba" || bad "ejecutor sin comprobar: $(echo "$o" | grep ejecutor)"
+# SE-4: con la lista del arnés (lib/deny.json), el Hermes de verdad deniega todo eso y deja hacer el trabajo. Perfiles de
+# usar y tirar en un HOME temporal; hacen falta los globs tal como los lee Hermes, no como los lee el falso
+if [ "$(hermes --version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada | cut -d' ' -f1)" ]; then
+  mkdir -p "$T/casa/.hermes"; real() { HOME="$T/casa" HERMES_HOME="$T/casa/.hermes" HERMES_DISABLE_LAZY_INSTALLS=1 "$@"; }
+  . "$ROOT/lib/perfiles.sh"
+  for p in sdd-estacion sdd-ejecutor sdd-p-demo; do
+    real hermes profile create "$p" --no-alias --no-skills --description x >/dev/null 2>&1; real hermes -p "$p" config set approvals.deny "$(deny_de "$p")" >/dev/null 2>&1
+    f=$(real fronteras "$p" /home/andre/.hermes/hermes-sdd/actual); x=$(awk -F'\t' '$1 != $2 {print $2, $3}' <<< "$f")
+    [ -z "$x" ] && [ "$(grep -c '^3' <<< "$f")" -ge 9 ] && ok "Hermes de verdad, $p: $(grep -c '^3' <<< "$f") órdenes denegadas y la suya permitida" || bad "Hermes de verdad, $p: $x"
+  done
+  veredicto() { real hermes -p "$1" approvals test --json -- "$2" < /dev/null 2>/dev/null | jq .exit_code; }
+  for c in "cd /repo && git -c a=b tag x" "bash -c 'git -C /repo tag x'" "git --no-pager tag x" "ssh-keygen -Ysign -f k acta" 'cat "$HOME/.hermes/.env"' "cat<.env" "cat ~/.hermes/hermes-sdd/notario/*"; do
+    [ "$(veredicto sdd-ejecutor "$c")" = 3 ] && ok "deniega también: $c" || bad "deja pasar: $c"; done
+  for c in "bash /home/andre/.hermes/hermes-sdd/actual/etapa.sh /home/andre/proyectos-sdd/material-montana12 respuestas g1795366184146b" "grep -rn process.env.PORT src" "git commit -m 'feat: etiqueta tag y push'" "git -C /repo log -3"; do
+    [ "$(veredicto sdd-ejecutor "$c")" = 0 ] && ok "no estorba: $c" || bad "deniega de más: $c"; done
+else echo "SKIP sin el Hermes probado: los globs de lib/deny.json no se comprueban con el de verdad"; fi
 unset HERMES_SDD_HOME
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"

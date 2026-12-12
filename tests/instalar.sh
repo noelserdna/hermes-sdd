@@ -65,6 +65,18 @@ for p in sdd-estacion sdd-ejecutor; do v=$(blindado $p); [ -z "$v" ] && ok "$p, 
 : > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
 grep -q "plugins disable\|config set" "$T/log" && bad "ya blindado, vuelve a escribir: $(grep "plugins disable\|config set" "$T/log")" || ok "ya blindado, no se escribe nada"
 
+# 2b2. SE-4: las órdenes que un perfil no puede lanzar salen de un solo sitio (lib/deny.json) para la estación, el ejecutor y
+#      los encargados, con la clave del notario que diga sdd.json, y se reponen en cada instalación
+jq -c '{clave_notario}' "$ROOT/tests/fixtures/banco/produccion/hermes-win-aprobaciones.json" > "$H/sdd.json"
+for p in sdd-estacion sdd-ejecutor; do
+  jq --arg p "$p" --slurpfile a "$ROOT/tests/fixtures/banco/produccion/hermes-win-aprobaciones.json" '.perfiles[$p].approvals.deny = $a[0].deny' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"; done
+o=$(bash "$ROOT/instalar.sh" 2>&1); o2=$(bash "$ROOT/instalar.sh" 2>&1)
+for p in sdd-estacion sdd-ejecutor; do
+  ! echo "$o" | grep -q "$p deja pasar" && jq -e --arg p "$p" '.perfiles[$p].approvals.deny | index("*hermes-sdd/notario*")' "$T/conf.json" >/dev/null \
+    && ok "$p con la lista de hermes-win del 12-dic: instalar.sh cierra los huecos" || bad "$p sigue abierto: $(echo "$o" | grep -c "$p deja pasar") órdenes"; done
+echo "$o2" | grep -q "Ajustes cambiados: 0" && ok "y repetir no escribe nada" || bad "repetir: $(echo "$o2" | grep Ajustes)"
+grep -hE "^[^#]*(DENY=|approvals\.deny)" "$ROOT/instalar.sh" "$ROOT/encargado.sh" | grep -q '\*git push\*' && bad "instalar.sh o encargado.sh llevan su propia lista" || ok "ni instalar.sh ni encargado.sh llevan su propia lista"
+
 # 2c. SE-6: tras un «hermes update» el arnés no cambia, pero lo que usa de Hermes puede haber cambiado: se comprueba en
 #     cada instalación, y se dice si la versión no es la probada
 o=$(bash "$ROOT/instalar.sh" 2>&1)
@@ -125,5 +137,5 @@ git init -q -b main "$T/tienda" && git -C "$T/tienda" -c user.name=t -c user.ema
 jq -n --arg r "$T/tienda" '{"sdd-p-tienda": $r}' > "$H/encargados.json"
 o=$(HERMES_SDD_SIN_TEMA=1 bash "$ROOT/instalar.sh" 2>&1); v=$(blindado sdd-p-tienda)
 [ -z "$v" ] && echo "$o" | grep -q "^· Encargado de tienda listo" && echo "$o" | grep -q "sdd-p-tienda: plugin hermes-mobile-app-connector desactivado" \
-  && ok "instalar.sh blinda también a los encargados, y lo dice" || bad "encargado en instalar.sh: $v $(echo "$o" | grep -i "encargado\|sdd-p")"
+  && ! echo "$o" | grep -q "sdd-p-tienda deja pasar" && ok "instalar.sh blinda también a los encargados, y lo dice" || bad "encargado en instalar.sh: $v $(echo "$o" | grep -i "encargado\|sdd-p")"
 exit $fail
