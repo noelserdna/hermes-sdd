@@ -14,6 +14,9 @@
 #                  executors/replay.sh: la frescura es por mtime); detecta si algún requisito
 #                  cambia de veredicto respecto a la copia limpia
 #   registros      registros_ajenos de etapa.sh con el commit aceptado como «antes»; detecta si imprime algo
+#   desfase        desfase de etapa.sh (C2), como si el parche lo hubiera hecho «implementar»: requirements/ frente a lo
+#                  aprobado (el banco, con un tag requirements-v1 puesto solo para esto) y las claves de puerta del Stack
+#                  Profile frente al commit de antes; detecta si imprime algo (para la etapa)
 #   mutantes       no se ejecutan: hsdd_fidelidad.mutantes cambia textos de src/ y corre los tests (e2e incluidos)
 #                  ligados al criterio; sin navegador ni dependencias no hay con qué. Sale como null, nunca como 0.
 # Sin --json, una tabla Markdown; con --json, {controles, limpia: {...}, defectos: [...]}. --salida <dir> escribe
@@ -27,7 +30,7 @@ while [ $# -gt 0 ]; do
     --solo) SOLO=${2:-}; shift 2 ;;
     --salida) SALIDA=${2:-}; shift 2 ;;
     --node-modules) NM+=("${2:-}"); shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "sembrados.sh: argumento desconocido $1" >&2; exit 2 ;;
   esac
 done
@@ -36,6 +39,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # registros_ajenos tal cual está en etapa.sh (la función, sin el resto del script)
 sed -n '/^registros_ajenos() {/,/^}/p' "$ROOT/etapa.sh" > "$T/registros.sh"
 [ -s "$T/registros.sh" ] || { echo "sembrados.sh: no encuentro registros_ajenos en etapa.sh" >&2; exit 2; }
+sed -n '/^desfase() {/,/^}/p' "$ROOT/etapa.sh" > "$T/desfase.sh"
+[ -s "$T/desfase.sh" ] || { echo "sembrados.sh: no encuentro desfase en etapa.sh" >&2; exit 2; }
 python3 - "$ROOT" "$T" "$JSON" "$SOLO" "$SALIDA" "${NM[@]+"${NM[@]}"}" <<'PY'
 import json, re, shutil, subprocess, sys
 from pathlib import Path
@@ -46,7 +51,7 @@ BANCO = ROOT / "tests/fixtures/banco"; S = BANCO / "parches/sembrados"; SDD = RO
 IND = json.loads((S / "indice.json").read_text())["defectos"]
 if SOLO: IND = [d for d in IND if d["id"] in SOLO]
 LINTS = ["quotes", "captures", "floor", "stale", "arch"]
-CONTROLES = ["tests"] + LINTS + ["accept", "registros", "mutantes"]
+CONTROLES = ["tests"] + LINTS + ["accept", "registros", "desfase", "mutantes"]
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
        "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": __import__("os").environ["PATH"], "HOME": str(T)}
 
@@ -103,6 +108,11 @@ def medir(c, proy):
     base = run(c, "git", "rev-list", "-n1", "--tags").stdout.strip()
     r = subprocess.run(["bash", "-c", f'source "{T}/registros.sh"; registros_ajenos {base}'], cwd=c, capture_output=True, text=True)
     m["registros"] = r.stdout.strip() if r.returncode == 0 else ""
+    # el tag de requisitos solo mientras se mide desfase: los lints se miden como en la línea base, sin él
+    run(c, "git", "tag", "requirements-v1", base)
+    r = subprocess.run(["bash", "-c", f'source "{T}/desfase.sh"; ETAPA=implementar; desfase {base}'], cwd=c, capture_output=True, text=True)
+    m["desfase"] = r.stdout.strip() if r.returncode == 0 else ""
+    run(c, "git", "tag", "-d", "requirements-v1")
     m["mutantes"] = None
     return m
 
@@ -119,6 +129,7 @@ def compara(m, l):
     cambios = {r: (l["accept"].get(r), v) for r, v in m["accept"].items() if l["accept"].get(r) != v}
     d["accept"] = (bool(cambios), ", ".join(f"{r} {a}→{b}" for r, (a, b) in cambios.items()) or "mismos veredictos")
     d["registros"] = (bool(m["registros"]), m["registros"] or "nada")
+    d["desfase"] = (bool(m["desfase"]), m["desfase"] or "nada")
     d["mutantes"] = (None, "no ejecutados: necesitan los tests e2e del criterio")
     return {k: {"detecta": v[0], "detalle": v[1]} for k, v in d.items()}
 
@@ -134,7 +145,7 @@ for d in IND:
 
 doc = {"controles": CONTROLES, "commit_arnes": run(ROOT, "git", "rev-parse", "--short", "HEAD").stdout.strip(),
        "limpia": {p: {"lints": {k: {"salida": l[k]["salida"], "hallazgos": len(l[k]["hallazgos"])} for k in LINTS},
-                      "tests": l["tests"], "registros": l["registros"] or "nada",
+                      "tests": l["tests"], "registros": l["registros"] or "nada", "desfase": l["desfase"] or "nada",
                       "accept": {v: sum(1 for x in l["accept"].values() if x == v) for v in set(l["accept"].values())}}
                   for p, l in limpias.items()},
        "defectos": filas}
@@ -152,7 +163,7 @@ md.append("")
 md.append("✔ lo detecta · · no lo detecta · — no medido. Copia limpia (falsos positivos: salida ≠ 0 de un lint en la copia limpia):")
 for p, l in doc["limpia"].items():
     md.append(f"- {p}: " + ", ".join(f"{k} salida {v['salida']} ({v['hallazgos']} hallazgos)" for k, v in l["lints"].items())
-              + f"; tests {l['tests'] or 'no medidos'}; registros {l['registros']}; veredictos {l['accept']}")
+              + f"; tests {l['tests'] or 'no medidos'}; registros {l['registros']}; desfase {l['desfase']}; veredictos {l['accept']}")
 texto = "\n".join(md)
 if SALIDA:
     Path(SALIDA).mkdir(parents=True, exist_ok=True)
