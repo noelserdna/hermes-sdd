@@ -78,4 +78,31 @@ o=$(c "bash $A/encargado.sh relanzar $R 2 --seco" | python3 -I "$G" "$R" "$A"); 
 t 0 "$(c "python3 $A/plugin/hermes-sdd/hsdd_revision.py revisar $R plan")" "permite: la revisión mecánica"
 t 2 "$(c "python3 $A/plugin/hermes-sdd/hsdd_revision.py revisar $R plan --ia")" "deniega: la revisión con IA (cuesta; la pide la puerta)"
 t 0 "$(c "bash $A/encargado.sh leccion $R plan 'Una regla general' g0123456789ab")" "permite: proponer una lección (la confirma una persona)"
+
+# ── crear: pone al día el perfil (lo repite cada instalar.sh). Con un Hermes falso con memoria (tests/hermes-falso.py)
+mkdir -p "$T/bin" "$T/h/.hermes" "$T/f" "$T/tienda"; cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"; chmod +x "$T/bin/hermes"
+echo "OPENROUTER_API_KEY=sk-prueba" > "$T/h/.hermes/.env"
+echo '{"global": {"model": {"default": "anthropic/claude-haiku", "provider": "openrouter"}}, "perfiles": {}}' > "$T/f/conf.json"
+echo '{"boards": [], "tareas": {}}' > "$T/f/kanban.json"; : > "$T/f/log"
+git -C "$T/tienda" init -q -b main; git -C "$T/tienda" -c user.name=t -c user.email=t@t commit -q --allow-empty -m inicio
+crear() { env FALSO="$T/f" PATH="$T/bin:$PATH" HOME="$T/h" HERMES_SDD_HOME="$T/h/.hermes/hermes-sdd" HERMES_SDD_SIN_TEMA=1 \
+  GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash "$ROOT/encargado.sh" crear "$T/tienda" 2>&1; }
+pj() { jq -c ".perfiles[\"sdd-p-tienda\"]$1" "$T/f/conf.json"; }
+mkdir -p "$T/h/.hermes/hermes-sdd"; PP="$T/h/.hermes/profiles/sdd-p-tienda"
+o=$(crear); rc=$?
+[ $rc = 0 ] && [ "$(pj .curator.enabled)" = false ] && [ "$(pj .terminal.cwd)" = "\"$T/tienda\"" ] && [ -s "$PP/SOUL.md" ] \
+  && ok "crear: perfil, SOUL y ajustes" || bad "crear: $rc $o"
+# SE-9: repetirlo sin cambios no escribe nada (cada «config set» hace que Hermes reescanee el perfil, y la segunda
+# escritura del .env o del SOUL, también)
+touch -t 202001010101 "$PP/SOUL.md" "$PP/.env" "$PP/shell-hooks-allowlist.json"
+: > "$T/f/log"; o=$(crear); n=$(grep -c "config set" "$T/f/log")
+[ "$n" = 0 ] && ok "crear otra vez: ningún ajuste igual se reescribe" || bad "crear otra vez: $n «config set» sin que cambie nada"
+v=$(find "$PP" -maxdepth 1 -type f -newermt 2021-01-01 | xargs -n1 basename 2>/dev/null | sort | tr '\n' ' ')
+[ -z "$v" ] && ok "crear otra vez: ni el SOUL ni el .env ni la lista de hooks se reescriben" || bad "crear otra vez: reescribe $v"
+jq '.perfiles["sdd-p-tienda"].curator.enabled = true' "$T/f/conf.json" > "$T/c" && mv "$T/c" "$T/f/conf.json"
+: > "$T/f/log"; crear >/dev/null
+[ "$(grep "config set" "$T/f/log")" = "-p sdd-p-tienda config set curator.enabled false" ] && ok "un ajuste cambiado a mano: se corrige solo ese" \
+  || bad "un ajuste cambiado: $(grep "config set" "$T/f/log" | head -3)"
+n=$(grep -lE '^(poner|fichero)\(\)' "$ROOT"/instalar.sh "$ROOT"/encargado.sh "$ROOT"/lib/*.sh | sed "s|$ROOT/||" | tr '\n' ' ')
+[ "$n" = "lib/comun.sh " ] && ok "poner y fichero, una sola vez (lib/comun.sh)" || bad "poner/fichero definidos en: $n"
 exit $fail
