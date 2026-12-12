@@ -47,7 +47,7 @@ FASE=5
 git apply "$PS/E-03-skip.patch" && git commit -qam "test: skip"
 d=$(duras_implementar)
 echo "$d" | grep -q '^sdd lint --floor: tests/integration/aislamiento.test.js:53 F-01' \
-  && ok "C2-duras: E-03 (.skip en el test de un criterio) es regla dura (lint --floor F-01, con su línea)" || bad "C2-duras: E-03: «$d»"
+  && ok "C2-duras: E-03 (.skip en el test de un criterio) es regla dura (lint --floor F-01, con su línea)" || bad "C2-duras: E-03: «${d}»"
 git revert -q --no-edit HEAD >/dev/null 2>&1
 git apply "$PS/E-06-literal-cambiado-tras-firma.patch" && git commit -qam "docs: criterio"
 d=$(duras_implementar)

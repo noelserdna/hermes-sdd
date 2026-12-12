@@ -102,7 +102,7 @@ pj() { printf '%s' "$g" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d})
 [ "$(pj 'p.criterios.length + "|" + p.criterios.filter((x)=>x.actual).map((x)=>x.n+":"+x.titulo).join()')" = "7|4:Restablecer contraseña" ] \
   && ok "montana11 presentación: la lista de los criterios del requisito, con el de este vídeo marcado" || mal "montana11 presentación: lista $(pj 'JSON.stringify(p.criterios)')"
 v="$(pj 'p.voz')"
-case "$v" in "Requisito funcional 2: Gestionar las cuentas de socios."*"Tiene 7 criterios de aceptación. Este vídeo demuestra el criterio 4: Restablecer contraseña. Dado que "*"cuando fija la nueva"*"entonces el usuario ve"*"Contraseña restablecida"*) ok "montana11 presentación: la voz presenta requisito, criterios y el criterio que se demuestra";; *) mal "montana11 presentación: voz «$v»";; esac
+case "$v" in "Requisito funcional 2: Gestionar las cuentas de socios."*"Tiene 7 criterios de aceptación. Este vídeo demuestra el criterio 4: Restablecer contraseña. Dado que "*"cuando fija la nueva"*"entonces el usuario ve"*"Contraseña restablecida"*) ok "montana11 presentación: la voz presenta requisito, criterios y el criterio que se demuestra";; *) mal "montana11 presentación: voz «${v}»";; esac
 
 # Etapa 3: cada cláusula del THEN se ve (en «Se ve») o se declara no visible (en «No visible»); si no, la voz acaba
 # prometiendo lo que el vídeo no enseña (montana11, REQ-F-002 AC4: «entra con la nueva y no con la antigua», por API)
@@ -239,7 +239,7 @@ import sys; p = sys.argv[1]; L = open(p).read().split("\n")
 i = next(k for k, l in enumerate(L) if "una sola fila \"2 × Linterna" in l); del L[i]; open(p, "w").write("\n".join(L))
 PY
 t="$(tns "$g12")"
-[ "$t" = "REQ-F-003 AC3" ] && ok "montana12 G-12: sin la línea «una sola fila…», «Lucía still has one reservation of 2» vuelve a faltar" || mal "montana12 G-12: sin su línea, then-not-seen = «$t»"
+[ "$t" = "REQ-F-003 AC3" ] && ok "montana12 G-12: sin la línea «una sola fila…», «Lucía still has one reservation of 2» vuelve a faltar" || mal "montana12 G-12: sin su línea, then-not-seen = «${t}»"
 
 
 # G-11 (= M5-10): c0abc18 añadió una línea a playwright.config.js y 57a31be la quitó (los dos commits reales, en
@@ -372,6 +372,6 @@ avisos() {  # avisos <requisitos o ""> → «<template-no-example> <no-visible-o
 P="$AQUI/tests/fixtures/banco/parches"; a="$(avisos "$P/montana12-REQUIREMENTS-7a34766.md")"; b="$(avisos "$P/montana12-REQUIREMENTS-4d06cdd.md")"; f="$(avisos "")"
 # G-2 en el primer borrador (7a34766: «… multa de {importe} €», «Retraso: {días} días», «{nombre} — Multa…» sin ejemplo) y
 # G-4 en el segundo (4d06cdd: 12 «No visible» que se ven en el navegador); los requisitos finales no avisan de nada
-[ "${a% *}" -ge 3 ] && [ "${b#* }" -ge 10 ] && [ "$f" = "0 0" ] && ok "montana12 G-2/G-4: avisa de plantillas sin ejemplo ($a) y de «No visible» que se ven en el navegador ($b), y no de los finales" || mal "montana12 G-2/G-4: 7a34766=«$a» 4d06cdd=«$b» final=«$f» (sin-ejemplo no-visible-en-pantalla)"
+[ "${a% *}" -ge 3 ] && [ "${b#* }" -ge 10 ] && [ "$f" = "0 0" ] && ok "montana12 G-2/G-4: avisa de plantillas sin ejemplo ($a) y de «No visible» que se ven en el navegador ($b), y no de los finales" || mal "montana12 G-2/G-4: 7a34766=«${a}» 4d06cdd=«${b}» final=«${f}» (sin-ejemplo no-visible-en-pantalla)"
 
 exit $fallo

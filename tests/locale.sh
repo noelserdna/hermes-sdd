@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# El gateway lanza los scripts sin locale UTF-8: ahí bash lee «$BOARD»» como una variable con un byte de «»» en el
+# El gateway lanza los scripts sin locale UTF-8: ahí bash lee una variable pegada a «»» como si un byte de «»» fuera de su
 # nombre (unbound variable con set -u; /encargado, 11-12/11/2026). Ninguna variable pegada a un carácter no ASCII.
+# En el bash 3.2 de macOS pasa también con locale UTF-8 (tests/hermes-interno.sh en el CI, 12/12/2026).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

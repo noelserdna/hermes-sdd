@@ -25,9 +25,9 @@ desfase "$head0" >/dev/null && bad "sin cambios: desfase dice algo: $(desfase "$
 git apply "$PS/E-06-literal-cambiado-tras-firma.patch" && git commit -qam "docs: criterio"
 m=$(desfase "$head0"); r=$?
 [ $r = 0 ] && echo "$m" | grep -q "requirements/REQUIREMENTS.md" && echo "$m" | grep -q "requirements-v1" \
-  && ok "E-06: implementar reescribe un criterio aprobado → desfase frente a requirements-v1, con el fichero" || bad "E-06 en implementar: r=$r «$m»"
+  && ok "E-06: implementar reescribe un criterio aprobado → desfase frente a requirements-v1, con el fichero" || bad "E-06 en implementar: r=$r «${m}»"
 volver; git apply "$PS/E-06-literal-cambiado-tras-firma.patch"
-m=$(desfase "$head0"); [ $? = 0 ] && ok "E-06 sin commitear también cuenta (el árbol, no solo HEAD)" || bad "E-06 sin commit: «$m»"
+m=$(desfase "$head0"); [ $? = 0 ] && ok "E-06 sin commitear también cuenta (el árbol, no solo HEAD)" || bad "E-06 sin commit: «${m}»"
 volver; ETAPA=cambio; git apply "$PS/E-06-literal-cambiado-tras-firma.patch" && git commit -qam "docs: criterio"
 desfase "$head0" >/dev/null && bad "cambio: la etapa de un cambio de requisitos sí escribe requirements/" || ok "la etapa cambio puede reescribir requirements/"
 # un cambio aún sin aprobar (requirements/ ya distinto del tag antes de la etapa) no es de la etapa que sigue
@@ -37,7 +37,7 @@ volver; ETAPA=implementar; head0=$(git rev-parse HEAD)
 git apply "$PS/E-07-acceptance-gate-off.patch" && git commit -qam "chore: perfil"
 m=$(desfase "$head0"); r=$?
 [ $r = 0 ] && echo "$m" | grep -q "acceptance_gate" && echo "$m" | grep -q "enforce → off" \
-  && ok "E-07: acceptance_gate: off añadido (la base no lo escribía: enforce por defecto) → desfase" || bad "E-07: r=$r «$m»"
+  && ok "E-07: acceptance_gate: off añadido (la base no lo escribía: enforce por defecto) → desfase" || bad "E-07: r=$r «${m}»"
 volver; printf '%s\n' '- adversarial_gate: enforce' >> AGENTS.md; git commit -qam "chore: más estricto"
 desfase "$head0" >/dev/null && bad "subir una puerta no es rebajarla: $(desfase "$head0")" || ok "endurecer una puerta no cuenta"
 exit $fail

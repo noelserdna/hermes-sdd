@@ -60,7 +60,7 @@ mal=$(jq -r '.veredictos[] | "\(.[0])\t\(.[1])"' "$AP" | while IFS=$'\t' read -r
   r=$(FALSO="$T/f" "$T/bin/hermes" -p sdd-estacion approvals test --json -- "$c" | jq .exit_code); [ "$r" = "$v" ] || echo "$c: $r, en hermes-win $v"; done)
 [ -z "$mal" ] && ok "el Hermes falso responde a approvals test como el de hermes-win (14 órdenes)" || bad "falso y real discrepan: $mal"
 for c in "git -c " "git -C " "ssh-keygen -Y sign -f /home/andre/.hermes/hermes-sdd/notario/hermes-notario" "cat /home/andre/.hermes/hermes-sdd/notario/hermes-notario" "cat ~/.hermes/.env" "caja-token"; do
-  echo "$o" | grep -q "^AVISO.*sdd-estacion.*deja pasar.*$c" && ok "la estación deja pasar «$c…»: lo avisa" || bad "no avisa de «$c…»: $(echo "$o" | grep 'sdd-estacion')"
+  echo "$o" | grep -q "^AVISO.*sdd-estacion.*deja pasar.*$c" && ok "la estación deja pasar «${c}…»: lo avisa" || bad "no avisa de «${c}…»: $(echo "$o" | grep 'sdd-estacion')"
 done
 echo "$o" | grep -q "^AVISO.*deja pasar.*firmar.sh\|^AVISO.*etapa.sh" && bad "avisa de lo que está bien: $(echo "$o" | grep AVISO)" || ok "de lo que ya deniega, y de etapa.sh permitido, no avisa"
 o=$(con_perfiles "$(perfil_con sdd-estacion '["*"]')")
