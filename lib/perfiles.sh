@@ -20,6 +20,23 @@ herramientas_de() {  # herramientas_de <perfil>: los toolsets activos en la plat
   hermes -p "$1" tools list 2>/dev/null | awk '$2 == "enabled" {print $3}' || true
 }
 
+# Sin nadie delante (una tarjeta, un cron, un aviso), lo que pediría permiso se deniega (SE-8). Es el valor de fábrica de
+# la 1.0.2, pero va escrito en el perfil para que un update no lo cambie. No toca a `hermes -z` (el ejecutor), que lo
+# aprueba todo: ahí solo valen approvals.deny y la guardia
+MODOS_DESATENDIDOS="cron_mode single_query_mode unattended_mode"
+modos_deny() {  # modos_deny <perfil>
+  local m y="$HOME/.hermes/profiles/$1/config.yaml"
+  for m in $MODOS_DESATENDIDOS; do
+    # «config get» da también lo heredado: si hay fichero y no lo dice, se escribe aunque el valor sea el mismo
+    if [ -f "$y" ] && ! grep -qE "^ +$m: *['\"]?deny['\"]? *$" "$y"; then hermes -p "$1" config set "approvals.$m" deny >/dev/null; CAMBIOS=$((CAMBIOS + 1))
+    else poner "$1" "approvals.$m" deny; fi
+  done
+}
+modos_abiertos() {  # modos_abiertos <perfil>: los que no están en deny, en una línea
+  hermes -p "$1" config get approvals --json 2>/dev/null | tail -1 |
+    jq -r --arg m "$MODOS_DESATENDIDOS" '. as $a | [$m | split(" ")[] | select((($a // {})[.] // "deny") != "deny")] | join(" ")' 2>/dev/null || true
+}
+
 blindar() {  # blindar <perfil> [toolset…]: además de los de plugin, deja fuera esos toolsets. Solo escribe si cambia algo
   local p=$1 x; shift
   # primero los plugins: desactivarlos rehace las dependencias del perfil, y con las instalaciones cerradas no podría
@@ -29,6 +46,7 @@ blindar() {  # blindar <perfil> [toolset…]: además de los de plugin, deja fue
   done
   poner "$p" agent.disabled_toolsets "$(printf '%s\n' $TOOLSETS_PLUGIN "$@" | jq -Rnc '[inputs]')"
   poner "$p" security.allow_lazy_installs false   # con esto Hermes tampoco le mete plugins nuevos en un update
+  modos_deny "$p"
 }
 
 # La guardia de un perfil: un hook pre_tool_call cerrado si falla. Hermes solo ejecuta un hook de shell aprobado (si no,

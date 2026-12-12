@@ -87,13 +87,13 @@ pasa() { jq -nc --arg c "$1" '{tool_name:"terminal", tool_input:{command:$c}}' |
   && ok "tal como queda puesta: deja pasar su etapa (instalada o del repo) y nada más" || bad "la guardia puesta no hace lo suyo"
 rm -f "$E/shell-hooks-allowlist.json"; o=$(bash "$ROOT/lib/comprobar-hermes.sh")
 echo "$o" | grep -q "^AVISO.*sdd-estacion.*guardia" && ok "comprobar-hermes avisa si la guardia no está aprobada" || bad "guardia sin aprobar, sin aviso"
-bash "$ROOT/instalar.sh" >/dev/null 2>&1; bash "$ROOT/lib/comprobar-hermes.sh" | grep -q "^AVISO.*guardia" && bad "reinstalar no repone la guardia" || ok "y reinstalar la repone"
+bash "$ROOT/instalar.sh" >/dev/null 2>&1; o=$(bash "$ROOT/lib/comprobar-hermes.sh"); echo "$o" | grep -q "^AVISO.*guardia" && bad "reinstalar no repone la guardia" || ok "y reinstalar la repone"
 
 # 2b4. SE-8: sin nadie delante, lo que pediría permiso se deniega. Hoy es el valor de fábrica de Hermes, pero «approvals test»
 #      no mira estos modos (medido con la 1.0.2: con approve, la estación puede lanzar rm -rf y el test sigue diciendo 2)
 for p in sdd-estacion sdd-ejecutor; do
   jq --arg p "$p" '.perfiles[$p].approvals += {cron_mode: "approve", single_query_mode: "approve", unattended_mode: "approve"}' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"; done
-bash "$ROOT/lib/comprobar-hermes.sh" | grep -q "^AVISO.*sdd-estacion.*single_query_mode" && ok "un modo desatendido en approve: comprobar-hermes lo avisa" || bad "single_query_mode en approve, sin aviso"
+o=$(bash "$ROOT/lib/comprobar-hermes.sh"); echo "$o" | grep -q "^AVISO.*sdd-estacion.*single_query_mode" && ok "un modo desatendido en approve: comprobar-hermes lo avisa" || bad "single_query_mode en approve, sin aviso"
 bash "$ROOT/instalar.sh" >/dev/null 2>&1
 for p in sdd-estacion sdd-ejecutor; do
   [ "$(jq -c --arg p "$p" '.perfiles[$p].approvals | [.cron_mode, .single_query_mode, .unattended_mode]' "$T/conf.json")" = '["deny","deny","deny"]' ] \
