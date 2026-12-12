@@ -97,6 +97,11 @@ enc_blindado() { [ "$(pj '.plugins.enabled')" = '["google","qqbot","weixin"]' ] 
 enc_blindado && ok "el encargado nace blindado: sin plugins de más ni instalaciones por su cuenta" || bad "encargado sin blindar: $(pj .plugins) $(pj .security) $(pj .agent)"
 jq '.perfiles["sdd-p-tienda"].plugins = {enabled: ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], disabled: []}' "$T/f/conf.json" > "$T/c" && mv "$T/c" "$T/f/conf.json"
 crear >/dev/null; enc_blindado && ok "con los plugins de un «hermes update»: crear otra vez lo vuelve a blindar" || bad "encargado tras un update: $(pj .plugins)"
+# PL-11: el índice de skills del prompt corta cada descripción a skills.index_desc_limit (60 si no se pone): de
+# supervisar-proyecto se perdía para qué sirve. Con 300 caben enteras todas las del encargado
+L=$(pj .skills.index_desc_limit); case "$L" in ''|null) L=60 ;; esac
+D=$(sed -nE 's/^description: *"?(.*[^"])"?$/\1/p' "$ROOT"/encargado/skills/*/SKILL.md | awk '{print length($0)}' | sort -rn | head -1)
+[ "${D:-0}" -gt 60 ] && [ "$L" -ge "$D" ] && [ "$L" -le 1024 ] && ok "las descripciones de sus skills caben en el índice ($D de $L caracteres)" || bad "el índice de skills corta a $L y la descripción más larga tiene ${D:-?}"
 # SE-9: repetirlo sin cambios no escribe nada (cada «config set» hace que Hermes reescanee el perfil, y la segunda
 # escritura del .env o del SOUL, también)
 touch -t 202001010101 "$PP/SOUL.md" "$PP/.env" "$PP/shell-hooks-allowlist.json"
