@@ -9,14 +9,16 @@
 - read_file / search_files: todo menos la clave del notario y caja-token (metodo/hooks/lib/secretos.py, la misma regla
   que el ejecutor).
 - execute_code: nunca.
-- terminal: lista BLANCA de órdenes de solo lectura, segmento a segmento (; && || |), y con comodines tampoco lee los secretos. Sin redirecciones a ficheros,
-  sin sustituciones ($( ) ni ``), nada de ~/.hermes salvo el propio arnés. Git del proyecto solo para leer; en el wiki,
-  cualquier cosa menos push. La CLI del método y `hsdd_proyectos.py estado`, solo en sus órdenes de lectura.
+- terminal: lista BLANCA de órdenes de solo lectura, segmento a segmento (; && || |), y con comodines tampoco llega a los
+  secretos. Sin redirecciones a ficheros, sin sustituciones ($( ) ni ``), nada de ~/.hermes salvo el propio arnés. Git del
+  proyecto solo para leer; en el wiki, también guardar (GIT_WIKI), y nunca con opciones, configuración o entorno que
+  ejecuten otro programa. La CLI del método y `hsdd_proyectos.py estado`, solo en sus órdenes de lectura.
 
 Bloquear = imprimir {"decision":"block","reason":…} y salir con 2 (dialecto de Hermes). Permitir = salir con 0.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -52,14 +54,68 @@ LECTURA = {"ls", "cat", "head", "tail", "grep", "egrep", "rg", "wc", "jq", "sort
            "cd", "test", "[", "shasum", "sha256sum", "md5", "md5sum"}
 GIT_LECTURA = {"log", "show", "diff", "status", "blame", "describe", "rev-parse", "ls-files", "shortlog", "rev-list",
                "cat-file", "grep", "reflog"}
+# Git puede ejecutar lo que le digan sus opciones, su configuración o su entorno (alias, pager, ssh, ganchos, filtros, un
+# diff externo…). Es una lista de lo permitido: lo que no está aquí no se hace, tampoco en el wiki
+GIT_WIKI = GIT_LECTURA | {"add", "commit", "mv", "rm", "restore", "checkout", "switch", "merge", "stash", "reset", "revert"}
+GIT_CLAVES = {"user.name", "user.email", "core.quotepath", "color.ui", "log.date"}   # con -c, y con «git config» user.*
+GIT_ENTORNO = re.compile(r"(GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)|LANG|LC_[A-Z]+|TZ|NO_COLOR)=")
+GIT_PELIGRO = ("--output", "--ext-diff", "--textconv", "--open-files-in-pager", "--exec", "--upload-pack", "--template")
+# Variables que cambian qué programa se ejecuta o de dónde lee git su configuración: ni siquiera sueltas («HOME=x; git …»)
+ENTORNO_NO = re.compile(r"(GIT_\w+|HOME|XDG_\w+|PATH|\w*PAGER|\w*EDITOR|VISUAL|LD_\w+|DYLD_\w+|BASH_ENV|ENV|IFS)=")
 SDD_LECTURA = {"status", "trace", "gate", "lint", "tasks", "coverage", "context", "query", "impact", "gaps", "accept",
                "route", "journal"}
 
 
+def git(args: list, cwd: str, entorno: list) -> str | None:
+    """None si ese git es de los permitidos en la carpeta en la que actúa; si no, el motivo."""
+    if any(not GIT_ENTORNO.match(v) for v in entorno):
+        return "git con variables delante que no son de autor, idioma o fecha"
+    d = cwd
+    while args and args[0].startswith("-"):   # las opciones de antes del subcomando
+        if args[0] == "-C" and len(args) >= 2:
+            d, args = ruta(args[1], d), args[2:]
+        elif args[0] == "-c" and len(args) >= 2 and args[1].split("=")[0].lower() in GIT_CLAVES:
+            args = args[2:]
+        elif args[0] in ("--no-pager", "-P", "--no-optional-locks"):
+            args = args[1:]
+        else:
+            return f"git {' '.join(args[:2])[:60]} (antes del subcomando solo -C, --no-pager y -c con " + ", ".join(sorted(GIT_CLAVES)) + ")"
+    sub, resto = (args[0] if args else ""), args[1:]
+    opciones = list(itertools.takewhile(lambda a: a != "--", resto))
+    for a in opciones:   # git admite abreviar las opciones largas
+        n = a.split("=")[0]
+        if n.startswith("--") and len(n) > 2 and n != "--text" and any(x.startswith(n) or n.startswith(x) for x in GIT_PELIGRO):
+            return f"git {sub} {n} (ejecuta otro programa o escribe un fichero)"
+    if sub == "grep" and any(re.match(r"-[A-Za-z]*O", a) for a in opciones):
+        return "git grep -O (abre otro programa)"
+    if (sub == "tag" and (not resto or "-l" in resto or "--list" in resto) and not any(a in ("-d", "-a", "-f", "-s", "-m", "--delete") for a in resto)) \
+            or (sub == "branch" and all(a in ("-a", "--list", "-v", "-r") for a in resto)) or (sub == "remote" and resto in ([], ["-v"])):
+        return None
+    if sub == "config":
+        dos = [a for a in resto if not a.startswith("-")]
+        otras = [a for a in resto if a.startswith("-") and a != "--local"]
+        if otras and all(a in ("--get", "--list", "-l", "--get-all", "--show-origin") for a in otras) or (not otras and len(dos) == 1):
+            return None
+        if dentro(d, WIKI) and not otras and len(dos) == 2 and dos[0].lower() in ("user.name", "user.email"):
+            return None
+        return "git config, salvo leer y poner user.name o user.email en el wiki"
+    if dentro(d, WIKI):
+        if sub == "init":
+            return None if re.fullmatch(r"(-q|--quiet|-b \S+|--initial-branch=\S+|\.| )*", " ".join(resto)) else "git init con opciones"
+        if sub == "push":
+            return "publicar el wiki (push) lo decide una persona"
+        return None if sub in GIT_WIKI else f"git {sub} en el wiki (se puede: " + ", ".join(sorted(GIT_WIKI)) + ")"
+    return None if sub in GIT_LECTURA else f"git {sub} en el proyecto (solo lectura: log, show, diff, status…)"
+
+
 def segmento(seg: list, cwd: str) -> str | None:
     """None si el segmento es de lectura; si no, el motivo."""
+    entorno = []
     while seg and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0]):   # VAR=valor delante
+        entorno.append(seg[0])
         seg = seg[1:]
+    if any(ENTORNO_NO.match(v) and not GIT_ENTORNO.match(v) for v in entorno):
+        return "una variable que cambia qué se ejecuta (" + ", ".join(v.split("=")[0] for v in entorno) + ")"
     if not seg:
         return None
     cmd, args = os.path.basename(seg[0]), seg[1:]
@@ -70,17 +126,7 @@ def segmento(seg: list, cwd: str) -> str | None:
     if cmd == "sed":
         return None if "-n" in args and not any(a.startswith("-i") or a.startswith("--in-place") for a in args) else "sed que no es solo lectura (-n)"
     if cmd == "git":
-        d = cwd
-        while args[:1] == ["-C"] and len(args) >= 2:
-            d = ruta(args[1], d); args = args[2:]
-        sub = args[0] if args else ""
-        if dentro(d, WIKI):
-            return None if sub != "push" else "publicar el wiki (push) lo decide una persona"
-        if sub in GIT_LECTURA or (sub == "tag" and (len(args) == 1 or "-l" in args or "--list" in args)
-                                  and not any(a in ("-d", "-a", "-f", "-s", "-m", "--delete") for a in args)) \
-                or (sub == "branch" and all(a in ("-a", "--list", "-v", "-r") for a in args[1:])):
-            return None
-        return f"git {sub} en el proyecto (solo lectura: log, show, diff, status…)"
+        return git(args, cwd, entorno)
     if cmd in ("bash", "sh") and args and os.path.basename(args[0]) == "encargado.sh":
         if not dentro(ruta(args[0], cwd), ARNES) or len(args) < 3 or ruta(args[2], cwd) != REPO:
             return "encargado.sh solo con su propio proyecto"
