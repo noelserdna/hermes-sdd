@@ -345,6 +345,18 @@ etiquetar() {  # etiquetar <tag> <mensaje> — idempotente: si existe y apunta a
   local sign=-a; [ -n "$(git config user.signingkey || true)" ] && sign=-s
   git tag $sign "$tag" -F - <<<"$msg"
 }
+demo_real() {  # la línea «Demo:» del tag: qué demo traía la puerta y si alguien la abrió en ella antes de decidir (ver_at,
+  # que ponen los canales y «decidir.sh <puerta> ver»; dwell_s, los segundos hasta la decisión). «none»: no había
+  local v n f=$FASE s; v=$(p .demo); v=${v#"$REPO"/}
+  [ "$(p .unica)" = true ] && f=0
+  if [ -z "$v" ] && [ -n "$f" ]; then
+    n=$(find "evidencias/FASE-$f" -maxdepth 1 \( -name '*.png' -o -name '*.jpg' \) 2>/dev/null | wc -l | tr -d ' ')
+    [ "$n" = 0 ] || v="$n capturas en evidencias/FASE-$f"
+  fi
+  [ -n "$v" ] || { echo none; return 0; }
+  s=$(jq -r '.decision.dwell_s // empty' "$IDX" 2>/dev/null || true)
+  if [ -n "$s" ]; then echo "$v (abierta en la puerta, $s s antes de decidir)"; else echo "$v (no vista en la puerta)"; fi
+}
 firmar_acta() {  # el acta firmada con la clave del notario (<acta>.sig, ssh-keygen -Y sign, espacio «hermes-sdd-acta»)
   [ -n "$CLAVE_NOTARIO" ] || return 0
   rm -f "$ACTA.sig"
@@ -574,7 +586,7 @@ Accepted-by: $NOMBRE
 Approver-role: $ROL
 Actor-type: $ACTOR
 Channel: $CHANNEL
-Demo: none
+Demo: $(demo_real)
 Commit: $HEAD0
 Acceptance: gate exit $GRC; result $RES${TEXTO:+; notes: $TEXTO}
 Kanban-Task: $BOARD/$TASK"
@@ -629,6 +641,7 @@ Accepted-by: $NOMBRE
 Approver-role: $ROL
 Actor-type: $ACTOR
 Channel: $CHANNEL
+Demo: $(demo_real)
 Commit: $HEAD0
 Acceptance: global gate exit $(jq -r '.gate_exit // "?"' "$ACTA"); result $RES${TEXTO:+; notes: $TEXTO}
 Kanban-Task: $BOARD/$TASK"
@@ -638,6 +651,7 @@ Accepted-by: $NOMBRE
 Approver-role: $ROL
 Actor-type: $ACTOR
 Channel: $CHANNEL
+Demo: $(demo_real)
 Commit: $HEAD0
 Acceptance: global gate exit $(jq -r '.gate_exit // "?"' "$ACTA")${TEXTO:+; notes: $TEXTO}
 Kanban-Task: $BOARD/$TASK
