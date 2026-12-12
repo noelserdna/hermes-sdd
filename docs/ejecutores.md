@@ -76,10 +76,17 @@ El ejecutor Hermes escribe con `write_file` y `patch` solo dentro del repo de su
 terminal no está limitada así (haría falta un contenedor). `HERMES_WRITE_SAFE_ROOT` no sirve para esto: Hermes la lee del
 entorno del gateway, que es uno para todos los proyectos.
 
-Tampoco lee la clave del notario ni `caja-token` con `read_file` o `search_files` (`metodo/hooks/lib/secretos.py`): quien
-lee la clave puede firmar, y Hermes solo protege `.env` y `auth.json`. La guardia resuelve la ruta (`~`, `..`, enlaces) y
-no deja buscar en una carpeta que los contenga. Dificulta, no garantiza: los mismos ficheros siguen al alcance de
-cualquier otro proceso del mismo usuario.
+Tampoco lee la clave del notario ni `caja-token` (`metodo/hooks/lib/secretos.py`): quien lee la clave puede firmar, y
+Hermes solo protege `.env` y `auth.json`. Con `read_file` y `search_files`, la guardia resuelve la ruta (`~`, `..`,
+enlaces) y no deja buscar en una carpeta que los contenga. En la terminal lee la orden como la leería la shell
+(`metodo/hooks/lib/orden.py`): expande comodines, llaves y `~`, sigue los `cd`, entra en `bash -c` y en las sustituciones,
+y deniega también las órdenes que leen enteras la casa o una carpeta de más arriba (`grep -r x ~`, `tar`, `cp -r`,
+`find -exec`) y dejar ahí la terminal.
+
+**Lo que una guardia de texto no garantiza.** Ve la orden, no lo que hace el programa: una variable con la ruta troceada,
+un `eval` de algo calculado, `python -c`, `node -e` o un script del proyecto que abra el fichero pasan. No se persiguen
+caso a caso. Mientras el agente y el notario sean el mismo usuario del sistema, la clave está a su alcance; eso solo lo
+cierra separar usuarios, o la caja, donde la clave no está.
 
 La estación lleva su propia guardia, `lib/guardia-estacion.py`: de su terminal solo sale
 `bash <arnés>/etapa.sh <repo> <etapa> [fase o puerta]`, la orden de su tarjeta. Las reglas de texto tienen límites (un

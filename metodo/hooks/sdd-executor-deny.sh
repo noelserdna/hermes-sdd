@@ -89,10 +89,12 @@ respuestas_json_nuevas() {  # respuestas_json_nuevas <ruta> → sale 0 si lo que
              <(printf '%s\n' "$despues" "$(printf '%s' "$IN" | jq -r '.tool_input.patch // empty' | grep -v '^-')" | sed -E 's/^[-+[:space:]]*//' | grep -E "$RESPUESTA_JSON" | sort -u) | grep -q .
   fi
 }
+# mirar: lo que el evento lee de los secretos del arnés, o nada
+mirar() { printf '%s' "$IN" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/secretos.py" "$ESTADO" "$RAICES" 2>/dev/null || echo "no se puede comprobar"; }
 case "$HERRAMIENTA" in
   execute_code) bloquear "el ejecutor no ejecuta código suelto; usa la terminal" ;;
   read_file|search_files)   # la clave del notario y caja-token no se leen (lib/secretos.py); lo demás, sí
-    LEE=$(printf '%s' "$IN" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/secretos.py" "$ESTADO" "$RAICES" 2>/dev/null) || LEE="una ruta que no se puede comprobar"
+    LEE=$(mirar)
     [ -z "$LEE" ] || bloquear "la clave del notario y el token de la caja no se leen desde una etapa ($LEE): lee y busca dentro de tu proyecto"
     exit 0 ;;
   write_file|patch|Write|Edit|MultiEdit)
@@ -183,6 +185,13 @@ if [ -z "$motivo" ] && printf '%s' "$CMD" | grep -qiE 'chrome for testing|chromi
    printf '%s' "$CMD" | grep -qE -- '--(headless|screenshot|print-to-pdf|dump-dom|remote-debugging-port)' &&
    ! printf '%s' "$CMD" | grep -q -- '--use-mock-keychain'; then
   navegador=1
+fi
+# Los secretos del arnés por la terminal: comodines y llaves como los expande la shell, y órdenes que leen una carpeta que los
+# contiene (lib/secretos.py). Sin python3 (una
+# caja pequeña) no se mira
+if [ -z "$motivo" ] && command -v python3 >/dev/null; then
+  MIRA=$(mirar)
+  [ -z "$MIRA" ] || bloquear "la clave del notario y el token de la caja no se leen desde una etapa, ni las carpetas que los contienen ($MIRA): repite la orden solo con rutas de tu proyecto"
 fi
 [ -n "$motivo" ] || [ -n "$navegador" ] || exit 0
 

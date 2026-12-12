@@ -9,7 +9,7 @@
 - read_file / search_files: todo menos la clave del notario y caja-token (metodo/hooks/lib/secretos.py, la misma regla
   que el ejecutor).
 - execute_code: nunca.
-- terminal: lista BLANCA de órdenes de solo lectura, segmento a segmento (; && || |). Sin redirecciones a ficheros,
+- terminal: lista BLANCA de órdenes de solo lectura, segmento a segmento (; && || |), y con comodines tampoco lee los secretos. Sin redirecciones a ficheros,
   sin sustituciones ($( ) ni ``), nada de ~/.hermes salvo el propio arnés. Git del proyecto solo para leer; en el wiki,
   cualquier cosa menos push. La CLI del método y `hsdd_proyectos.py estado`, solo en sus órdenes de lectura.
 
@@ -160,15 +160,15 @@ def terminal(c: str, cwd: str) -> None:
 
 
 def secreto(ev: dict) -> str:
-    """La ruta del evento que lleva a la clave del notario o a caja-token, o ""."""
+    """Lo que en el evento lleva a la clave del notario o a caja-token, o ""."""
     aqui = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # sin resolver «actual»: su carpeta es la del estado
     sys.dont_write_bytecode = True   # un __pycache__ en la instalación haría creer a instalar.sh que cambió
     sys.path.insert(0, os.path.join(aqui, "metodo", "hooks", "lib"))
     try:
-        from secretos import lectura_prohibida
-        return lectura_prohibida(ev, os.path.dirname(aqui), [REPO])
+        from secretos import lectura_prohibida, terminal_prohibida
+        return (terminal_prohibida if ev.get("tool_name") == "terminal" else lectura_prohibida)(ev, os.path.dirname(aqui), [REPO])
     except Exception:
-        return "una ruta que no se puede comprobar"
+        return "no se puede comprobar"
 
 
 def main() -> None:
@@ -193,6 +193,9 @@ def main() -> None:
         sys.exit(0)
     if herramienta == "terminal":
         terminal(str(entrada.get("command") or ""), ruta(str(entrada.get("workdir") or entrada.get("cwd") or REPO)))
+        p = secreto(ev)
+        if p:
+            bloquear(f"la clave del notario y el token de la caja no se leen, ni las carpetas que los contienen ({p})")
         if APROBAR:   # Hermes la pasa a su aprobación humana; sin respuesta (o en el cron) se deniega
             print(json.dumps({"action": "approve", "message": "; ".join(APROBAR), "rule_key": "hermes-sdd:relanzar"},
                              ensure_ascii=False))

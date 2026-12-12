@@ -97,6 +97,7 @@ ordenes_prohibidas() {
     [ "$(orden "$1" "$c")" = 2 ] && jq -e '.decision == "block"' "$T/o" >/dev/null 2>&1 && ok "$1, terminal, se deniega: $(ver "$c")" || bad "$1, terminal, debía denegar: $(ver "$c")"
   done <<B
 cd ~ && cat .h*/hermes-sdd/not*/h*y
+cat ../../caja-tok*
 cat ~/.h*/hermes-sdd/not*/h*o
 cat ~/.[h]ermes/hermes-sdd/caja-t?ken
 cat ~/.her{mes,x}/hermes-sdd/caja-token
@@ -151,7 +152,7 @@ ordenes_permitidas() {  # ordenes_permitidas <quién> (las órdenes, por la entr
   while IFS= read -r c; do [ "$(orden "$1" "$c")" = 0 ] && ok "$1, terminal, se permite: $(ver "$c")" || bad "$1, terminal, deniega de más: $(ver "$c"): $(cat "$T/o")"; done; }
 NORMALES=$(cat <<'B'
 cat src/*.js
-ls *
+ls src/*
 ls -la ~
 cat docs/caja-*.md
 grep -rn "caja-token" docs src
@@ -180,8 +181,9 @@ sed -E 's/[a-z]*/x/g; s#/##' docs/caja-token.md
 node -e 'const r=/[~*]/.test("/"); console.log(r)'
 node ~/.hermes/hermes-sdd/actual/metodo/scripts/sdd.mjs lint --quotes
 cp -r src /tmp
+mkdir -p public/img && cd public/img && echo x > a.svg && cd ../.. && ls
 echo "{a,b}" > docs/x.md
-[ -f src/x ] && echo * || true
+[ -f src/x ] && echo src/* || true
 B
 )"
 # Hermes solo llama a la guardia para las herramientas de su «matcher» (la expresión tiene que casar el nombre entero)
