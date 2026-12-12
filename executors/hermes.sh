@@ -13,6 +13,8 @@
 # `hermes -z` (v1.0.2) es un cliente: el agente corre en el gateway y sigue aunque el cliente muera. Por eso cada
 # ejecución viva tiene su ficha en ~/.hermes/hermes-sdd/ejecutor/vivas/ y la guardia (sdd-executor-deny.sh) apunta en
 # ejecutor/sesiones/ a qué ejecución pertenece cada sesión: en cuanto la ejecución acaba, su sesión no vuelve a tocar nada.
+# Por lo mismo, los límites de escritura (solo este repo) los pone la guardia con esa ficha y no HERMES_WRITE_SAFE_ROOT:
+# Hermes la lee del entorno del gateway, que es uno para todos los proyectos; exportada aquí no llega a quien escribe.
 #
 # Última línea de stdout: JSON {outcome: done|failed|busy, reason, run, session_id, cost_usd, minutes, tope}
 set -uo pipefail
@@ -43,7 +45,7 @@ VERSIONES=$(jq -nc --arg h "$(hermes --version 2>/dev/null | head -1)" --arg n "
   '{hermes: (if $h == "" then null else $h end), node: (if $n == "" then null else $n end), modelo: (if $m == "" then null else $m end)}' 2>/dev/null || echo '{}')
 INICIO=$(date +%s)
 cd "$REPO"
-mkdir -p "$REG/vivas" "$REG/sesiones" && echo $$ > "$FICHA"
+mkdir -p "$REG/vivas" "$REG/sesiones" && printf '%s\n%s\n' $$ "$REPO" > "$FICHA"   # quién vive y dónde puede escribir
 find "$REG/sesiones" -type f -mtime +30 -delete 2>/dev/null
 SDD_PLUGIN_ROOT="$ROOT/metodo" CLAUDE_PLUGIN_ROOT="$ROOT/metodo" SDD_EXECUTOR=hermes \
   perl -e 'setpgrp(0,0); exec @ARGV' hermes "${ARGS[@]}" > "$OUT" 2> "$ERR" &

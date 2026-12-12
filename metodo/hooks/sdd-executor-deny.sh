@@ -14,6 +14,7 @@ bloquear() {  # bloquear <razón>: en el dialecto de quien pregunta
   jq -nc --arg r "hermes-sdd: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:$r}}'
   exit 0
 }
+RAICES=""
 # Una ejecución del ejecutor Hermes que ya acabó (tope de tiempo, etapa interrumpida) no toca nada más: `hermes -z` es
 # solo un cliente y su agente sigue en el gateway. La primera herramienta de una sesión la ata a las ejecuciones vivas
 # en ese momento (executors/hermes.sh; casi siempre una); cuando ninguna de ellas vive, se le niega todo. Una sesión
@@ -22,7 +23,7 @@ if [ "$EVENTO" = pre_tool_call ] && [ "$(printf '%s' "$IN" | jq -r '.profile // 
   REG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/ejecutor"   # instalado: ~/.hermes/hermes-sdd (HOME puede ser el del perfil)
   [ -d "$REG/vivas" ] || REG="${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/ejecutor"
   SES=$(printf '%s' "$IN" | jq -r '.session_id // ""' | tr -cd 'A-Za-z0-9._-')
-  viva() { local p; p=$(cat "$REG/vivas/$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+  viva() { local p; p=$(head -1 "$REG/vivas/$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
   if [ -n "$SES" ] && [ -d "$REG/vivas" ]; then
     if [ ! -s "$REG/sesiones/$SES" ]; then
       ATADA=$(for f in "$REG/vivas/"*; do f=${f##*/}; viva "$f" && echo "$f"; done)
@@ -31,11 +32,26 @@ if [ "$EVENTO" = pre_tool_call ] && [ "$(printf '%s' "$IN" | jq -r '.profile // 
       SIGUE=false; while IFS= read -r f; do viva "$f" && SIGUE=true; done < "$REG/sesiones/$SES"
       $SIGUE || bloquear "tu etapa ya terminó (se cortó por su tope o acabó): no hagas nada más y termina"
     fi
+    # dónde puede escribir: el repo de su ejecución (segunda línea de la ficha)
+    RAICES=$(while IFS= read -r f; do viva "$f" && sed -n 2p "$REG/vivas/$f"; done < "$REG/sesiones/$SES" 2>/dev/null)
   fi
 fi
 # Herramientas de ficheros de Hermes (write_file, patch) y código suelto (execute_code): las decisiones, las puertas y
 # el estado de Hermes no se escriben desde una etapa (una decisión «humana» fabricada la firmaría el notario).
 HERRAMIENTA=$(printf '%s' "$IN" | jq -r '.tool_name // ""')
+# fuera_de_raices: de los ficheros que escribe la herramienta (su ruta y las de un parche de varios), el primero que no
+# está en el repo de su ejecución; vacío si están todos. Con los enlaces resueltos; las relativas, desde el repo
+fuera_de_raices() {
+  printf '%s' "$IN" | python3 -I -c '
+import json, os, re, sys
+raices = [r for r in sys.argv[1].split("\n") if r]; t = json.load(sys.stdin).get("tool_input") or {}
+rutas = [t.get("path") or t.get("file_path") or ""]
+for l in str(t.get("patch") or "").splitlines():
+    m = re.match(r"\s*\*\*\*\s*(Update|Add|Delete|Move)\s+File:\s*(.+)", l)
+    if m: rutas += re.split(r"\s*->\s*", m[2]) if m[1] == "Move" else [m[2]]
+dentro = lambda p: any(os.path.commonpath([os.path.realpath(r), os.path.realpath(os.path.join(r, os.path.expanduser(p)))]) == os.path.realpath(r) for r in raices)
+print(next((p for p in (str(r).strip() for r in rutas) if p and not dentro(p)), ""))' "$RAICES" || echo "una ruta que no se puede comprobar"
+}
 # Las respuestas de una persona a las preguntas (.sdd/questions-*.md: «Answer: B — elegida por Ana», [ANSWERED]) las
 # escribe solo el notario al firmar una puerta. Una etapa escribe preguntas nuevas y «Applied:», nunca respuestas. Ya
 # no autorizan nada por sí solas (los permisos de editar tests son registros test-edit firmados), pero una respuesta
@@ -75,6 +91,10 @@ respuestas_json_nuevas() {  # respuestas_json_nuevas <ruta> → sale 0 si lo que
 case "$HERRAMIENTA" in
   execute_code) bloquear "el ejecutor no ejecuta código suelto; usa la terminal" ;;
   write_file|patch|Write|Edit|MultiEdit)
+    if [ -n "$RAICES" ]; then
+      FUERA=$(fuera_de_raices)
+      [ -z "$FUERA" ] || bloquear "eso está fuera del proyecto de tu etapa ($FUERA): escribe solo dentro de $(head -1 <<< "$RAICES")"
+    fi
     RUTA=$(printf '%s' "$IN" | jq -r '.tool_input.path // .tool_input.file_path // ""')
     if printf '%s' "$RUTA" | grep -qE '(^~|/)\.hermes(/|$)|(^|/)\.sdd/hermes/(decisiones|puertas)(/|$)|(aprobadores|jev|sdd)\.json$'; then
       bloquear "las decisiones, las puertas y el estado de Hermes no se escriben desde una etapa ($RUTA)"
