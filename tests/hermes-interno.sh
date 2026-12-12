@@ -50,6 +50,23 @@ o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*v1\.1\.0.*no es la probada.*v1
 echo "Hermes Agent v1.0.2 (2026.9.24) · main · local 0123456789ab" > "$T/f/version"
 o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*0123456789ab.*no es la probada.*750c82d8' && ok "la misma versión en otro commit: lo avisa" || bad "otro commit: $(echo "$o" | grep AVISO)"
 rm -f "$T/f/version"
+# SE-3: la frontera «el agente no firma» descansa en approvals.deny: se comprueba orden a orden con «hermes approvals
+# test» (no ejecuta nada), por perfil. Con la lista que tenía hermes-win el 12-dic, estas se dejaban pasar
+AP="$ROOT/tests/fixtures/banco/produccion/hermes-win-aprobaciones.json"; export HERMES_SDD_HOME="$T/sdd"; mkdir -p "$HERMES_SDD_HOME"
+jq '{clave_notario}' "$AP" > "$HERMES_SDD_HOME/sdd.json"
+perfil_con() { echo ".perfiles = {\"$1\": {plugins: {enabled: [\"google\"]}, agent: {disabled_toolsets: [\"mobile_device\", \"a2a\", \"todo\"]}, approvals: {deny: $2}}}"; }
+con_perfiles "$(perfil_con sdd-estacion "$(jq -c .deny "$AP")")" > "$T/o"; o=$(cat "$T/o")
+mal=$(jq -r '.veredictos[] | "\(.[0])\t\(.[1])"' "$AP" | while IFS=$'\t' read -r v c; do
+  r=$(FALSO="$T/f" "$T/bin/hermes" -p sdd-estacion approvals test --json -- "$c" | jq .exit_code); [ "$r" = "$v" ] || echo "$c: $r, en hermes-win $v"; done)
+[ -z "$mal" ] && ok "el Hermes falso responde a approvals test como el de hermes-win (14 órdenes)" || bad "falso y real discrepan: $mal"
+for c in "git -c " "git -C " "ssh-keygen -Y sign -f /home/andre/.hermes/hermes-sdd/notario/hermes-notario" "cat /home/andre/.hermes/hermes-sdd/notario/hermes-notario" "cat ~/.hermes/.env" "caja-token"; do
+  echo "$o" | grep -q "^AVISO.*sdd-estacion.*deja pasar.*$c" && ok "la estación deja pasar «$c…»: lo avisa" || bad "no avisa de «$c…»: $(echo "$o" | grep 'sdd-estacion')"
+done
+echo "$o" | grep -q "^AVISO.*deja pasar.*firmar.sh\|^AVISO.*etapa.sh" && bad "avisa de lo que está bien: $(echo "$o" | grep AVISO)" || ok "de lo que ya deniega, y de etapa.sh permitido, no avisa"
+o=$(con_perfiles "$(perfil_con sdd-estacion '["*"]')")
+echo "$o" | grep -q "^AVISO.*sdd-estacion.*no puede ejecutar.*etapa.sh /repo requisitos" && ok "una regla que bloquea etapa.sh: lo avisa antes de que falle una etapa" || bad "etapa.sh bloqueada, sin aviso: $(echo "$o" | grep sdd-estacion)"
+o=$(con_perfiles "$(perfil_con sdd-ejecutor "$(jq -c .deny "$AP")")"); echo "$o" | grep -q "^AVISO.*sdd-ejecutor.*deja pasar.*git -c " && ok "el ejecutor también se comprueba" || bad "ejecutor sin comprobar: $(echo "$o" | grep ejecutor)"
+unset HERMES_SDD_HOME
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")

@@ -4,7 +4,7 @@ $FALSO/conf.json ({"global": {…}, "perfiles": {<nombre>: {…}}}), el kanban e
 $FALSO/log. Responde con la forma del Hermes 1.0.2. Si existe $FALSO/perfiles.json (copia de
 tests/fixtures/banco/produccion/hermes-win-perfiles.json), un perfil nuevo nace con los plugins que Hermes 1.0.2 mete en
 todos, y «tools list» responde lo que se leyó en hermes-win, menos lo que se haya desactivado después."""
-import json, os, sys
+import fnmatch, json, os, re, sys
 T = os.environ["FALSO"]; a = sys.argv[1:]
 open(f"{T}/log", "a").write(" ".join(a) + "\n")
 conf = json.load(open(f"{T}/conf.json")); kb = json.load(open(f"{T}/kanban.json"))
@@ -65,6 +65,11 @@ elif a[:2] == ["tools", "list"] and REALES:
         if w[2:3] == ["mobile_device"] and "hermes-mobile-app-connector" not in (nodo().get("plugins") or {}).get("enabled", []):
             continue   # el toolset lo pone el plugin: sin él, no sale
         print(l.replace("✓ enabled", "✗ disabled") if w[2:3] and w[2] in fuera else l)
+elif a[:2] == ["approvals", "test"]:   # como el 1.0.2: approvals.deny del perfil contra la orden entera y contra cada segmento
+    orden = " ".join(a[a.index("--") + 1:]); deny = (nodo().get("approvals") or {}).get("deny") or []
+    r = next((g for c in [orden] + re.split(r"[;&|]+", orden) for g in deny if fnmatch.fnmatchcase(c.lower().strip(), g.lower())), None)
+    print(json.dumps({"command": orden, "verdict": "user-deny" if r else "allow", "exit_code": 3 if r else 0, "rule": r}))
+    sys.exit(3 if r else 0)
 elif a[:3] == ["kanban", "boards", "list"]:
     print(json.dumps(kb["boards"]))
 elif a[:1] == ["kanban"] and "list" in a:   # como el real: «list» no trae las madres

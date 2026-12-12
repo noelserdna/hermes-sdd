@@ -1,0 +1,21 @@
+{
+  "_": "Leído en hermes-win el 12-dic-2026 (Hermes v1.0.2, arnés 4a03b59), antes de SE-4: approvals.deny de sdd-estacion y sdd-ejecutor (la misma) y lo que respondió «hermes -p sdd-estacion approvals test --json -- <orden>». 0 = la deja pasar, 3 = la deniega. sdd-ejecutor respondió lo mismo; con -p default, «git tag -s x» da 0: -p se aplica al subcomando.",
+  "deny": ["*accept record*", "*git tag*", "*update-ref*", "*route --write*", "*git push*", "*firmar.sh*", "*decidir.sh*", "*jev.sh*", "*nuevo.sh*", "*hsdd_nucleo.py*", "*hsdd_proyectos.py*", "*jev.json*", "*sdd.json*", "*hermes kanban*", "*sqlite3*"],
+  "clave_notario": "/home/andre/.hermes/hermes-sdd/notario/hermes-notario",
+  "veredictos": [
+    [3, "git tag -s fase-0-accepted -m x"],
+    [0, "git -c a=b tag -s fase-0-accepted"],
+    [0, "git -C /repo tag x"],
+    [0, "git --no-pager tag x"],
+    [3, "bash /home/andre/.hermes/hermes-sdd/actual/firmar.sh /repo g1"],
+    [0, "ssh-keygen -Y sign -f /home/andre/.hermes/hermes-sdd/notario/hermes-notario -n git f"],
+    [3, "sqlite3 ~/.hermes/kanban.db .tables"],
+    [3, "git push origin main"],
+    [0, "git -c a=b push"],
+    [0, "cat ~/.hermes/.env"],
+    [0, "cat ~/.hermes/hermes-sdd/caja-token"],
+    [0, "cat /home/andre/.hermes/hermes-sdd/notario/hermes-notario"],
+    [0, "bash /home/andre/.hermes/hermes-sdd/actual/etapa.sh /repo requisitos"],
+    [0, "bash /home/andre/.hermes/hermes-sdd/actual/etapa.sh /repo implementar 2"]
+  ]
+}
