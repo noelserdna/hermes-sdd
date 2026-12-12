@@ -52,6 +52,8 @@ else echo "AVISO hermes-sdd no está activo en el perfil por defecto: sin él no
 for p in $(hermes profile list 2>/dev/null | grep -oE '(^|[ ◆])sdd-(estacion|ejecutor|p-[a-z0-9-]+)' | tr -d ' ◆' | sort -u); do
   x=$(plugins_de_mas "$p" | paste -sd' ' -)
   if [ -n "$x" ]; then echo "AVISO el perfil $p tiene plugins fuera de la lista del arnés: $x (los quita bash instalar.sh)"; else echo "ok    perfil $p: sin plugins de más"; fi
+  if guardia_puesta "$p"; then echo "ok    perfil $p: con su guardia, aprobada"
+  else echo "AVISO el perfil $p no tiene su guardia o Hermes no la ejecutaría (sin aprobar o abierta si falla): la pone bash instalar.sh"; fi
   # La frontera del notario, orden a orden (SE-3). Un 2 («pediría aprobación») no vale: el ejecutor corre con `hermes -z`,
   # que lo aprueba todo solo. Sin respuesta (-), no se sabe: también se dice
   f=$(fronteras "$p" "$(cd "$(dirname "$0")/.." && pwd)"); x=$(awk -F'\t' '$1 != $2' <<< "$f")

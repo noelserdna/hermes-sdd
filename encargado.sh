@@ -221,14 +221,7 @@ case "$CMD" in
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
     poner "$P" skills.index_desc_limit 300   # las descripciones enteras en el índice (Hermes las corta a 60)
     DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
-    GUARDIA="python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
-    poner "$P" hooks.pre_tool_call \
-      "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"$GUARDIA\",\"timeout\":10,\"fail_closed\":true}]"
-    # El hook solo corre si está aprobado (si no, Hermes lo salta): se aprueba aquí, para este perfil y esta orden, una vez
-    if ! jq -e --arg c "$GUARDIA" 'any(.approvals[]?; .command == $c)' "$PD/shell-hooks-allowlist.json" >/dev/null 2>&1; then
-      jq -n --arg c "$GUARDIA" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$PD/shell-hooks-allowlist.json"
-    fi
+    guardia "$P" "python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
     registrar "$REPO"
     echo "Encargado de $BOARD listo: perfil $P, modelo $(modelo), wiki en $REPO/wiki"
     vigilante

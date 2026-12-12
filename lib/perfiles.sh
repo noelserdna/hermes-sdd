@@ -31,6 +31,19 @@ blindar() {  # blindar <perfil> [toolset…]: además de los de plugin, deja fue
   poner "$p" security.allow_lazy_installs false   # con esto Hermes tampoco le mete plugins nuevos en un update
 }
 
+# La guardia de un perfil: un hook pre_tool_call cerrado si falla. Hermes solo ejecuta un hook de shell aprobado (si no,
+# lo salta con un aviso en el log): se aprueba aquí, para ese perfil y esa orden, una vez
+guardia() {  # guardia <perfil> <orden>
+  local f="$HOME/.hermes/profiles/$1/shell-hooks-allowlist.json"
+  poner "$1" hooks.pre_tool_call "$(jq -nc --arg c "$2" '[{matcher: "terminal|write_file|patch|execute_code", command: $c, timeout: 10, fail_closed: true}]')"
+  jq -e --arg c "$2" 'any(.approvals[]?; .command == $c)' "$f" >/dev/null 2>&1 ||
+    jq -n --arg c "$2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$f"
+}
+guardia_puesta() {  # guardia_puesta <perfil>: 0 si tiene guardia, cerrada si falla y aprobada
+  local c; c=$(hermes -p "$1" config get hooks.pre_tool_call --json 2>/dev/null | tail -1 | jq -r '[.[]? | select(.fail_closed == true)][0].command // empty' 2>/dev/null)
+  [ -n "$c" ] && jq -e --arg c "$c" 'any(.approvals[]?; .event == "pre_tool_call" and .command == $c)' "$HOME/.hermes/profiles/$1/shell-hooks-allowlist.json" >/dev/null 2>&1
+}
+
 # La frontera «el agente no firma» (SE-3): órdenes que un perfil del arnés nunca puede lanzar y la que tiene que poder.
 # Las pregunta comprobar-hermes.sh a Hermes («approvals test» no ejecuta nada). Las de git del encargado las decide su
 # guardia (encargado/guardia.py), que le deja leer tags y commitear en su wiki.

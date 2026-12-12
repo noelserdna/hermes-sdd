@@ -193,6 +193,7 @@ blindar "$P" todo   # la estación: la terminal y el kanban de su tarjeta, nada 
 poner "$P" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$P" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$P" auxiliary.background_review.enabled false; poner "$P" curator.enabled false; poner "$P" memory.memory_enabled false
 DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
+guardia "$P" "python3 -I $HOME_SDD/actual/lib/guardia-estacion.py $HOME_SDD $SRC"   # solo la orden de su tarjeta
 
 echo "· Perfil sdd-ejecutor (ejecutor Hermes nativo para etapas ligeras)"
 E=sdd-ejecutor
@@ -216,13 +217,7 @@ poner "$E" skills.write_approval true
 poner "$E" skills.external_dirs "[\"$HOME_SDD/actual/metodo/skills\"]"
 poner "$E" terminal.env_passthrough '["SDD_PLUGIN_ROOT","CLAUDE_PLUGIN_ROOT","SDD_EXECUTOR"]'
 DENY=$(deny_de "$E"); poner "$E" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
-poner "$E" hooks.pre_tool_call \
-  "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"bash $HOME_SDD/actual/metodo/hooks/sdd-executor-deny.sh\",\"timeout\":10,\"fail_closed\":true}]"
-# Hermes solo ejecuta un hook de shell aprobado (si no, lo salta con un aviso en el log): se aprueba aquí (una vez)
-if ! jq -e --arg c "bash $HOME_SDD/actual/metodo/hooks/sdd-executor-deny.sh" 'any(.approvals[]?; .command == $c)' "$ED/shell-hooks-allowlist.json" >/dev/null 2>&1; then
-  jq -n --arg c "bash $HOME_SDD/actual/metodo/hooks/sdd-executor-deny.sh" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$ED/shell-hooks-allowlist.json"
-fi
+guardia "$E" "bash $HOME_SDD/actual/metodo/hooks/sdd-executor-deny.sh"
 fi
 
 # Una etapa a la vez en toda la máquina: en macOS (y Windows) Hermes no pone tope a los workers del kanban. Es un tope

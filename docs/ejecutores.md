@@ -72,6 +72,11 @@ perfiles añaden `approvals.deny` (una sola lista, `lib/deny.json`, más la clav
 instalación `lib/comprobar-hermes.sh` pregunta a `hermes approvals test`, orden a orden, si sigue valiendo). Probado: un agente de Hermes al que se le pide `git tag fase-0-accepted` no puede
 crearlo y explica por qué.
 
+La estación lleva su propia guardia, `lib/guardia-estacion.py`: de su terminal solo sale
+`bash <arnés>/etapa.sh <repo> <etapa> [fase o puerta]`, la orden de su tarjeta. Las reglas de texto tienen límites (un
+comodín o un alias las esquivan); una lista de lo permitido, no. Una prueba de humo con otra orden en una tarjeta de la
+estación se deniega: usa otro perfil.
+
 ### Decisiones fabricadas (cerrado en 0.3.2)
 
 Hasta 0.3.1 una etapa podía fabricar una decisión «humana»: escribir `.sdd/hermes/decisiones/<puerta>.json` y la
