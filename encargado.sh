@@ -219,6 +219,7 @@ case "$CMD" in
     poner "$P" terminal.cwd "$REPO"; poner "$P" agent.clarify_timeout 0
     poner "$P" curator.enabled false; poner "$P" skills.write_approval true
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
+    poner "$P" skills.index_desc_limit 300   # las descripciones enteras en el índice (Hermes las corta a 60)
     poner "$P" approvals.deny \
       '["*accept record*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*lanzar.sh*","*etapa.sh*","*hsdd_nucleo.py*","*jev.json*","*sdd.json*","*aprobadores.json*","*hermes kanban*","*sqlite3*"]'
     GUARDIA="python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
