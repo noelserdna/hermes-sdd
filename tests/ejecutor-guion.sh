@@ -55,11 +55,12 @@ impugna() {
     git add acceptance/challenges.jsonl && git commit -qm "docs(acceptance): adversarial round FASE-${NOMBRE##*-} (guion)"
 }
 pide_cambio() {
-  local h; h=$(git rev-parse HEAD)
+  local h task; h=$(git rev-parse HEAD); task=$(grep -oE 'TASK-[A-Za-z0-9-]+' task/TASK-FASE-0.md 2>/dev/null | head -1)
   mkdir -p src; echo "// a medias" >> src/a-medias.js; git add src/a-medias.js
   env -u SDD_CANDADO_PID bash "$ROOT/lanzar.sh" cambio "$REPO" "Que cada tarea pueda llevar una etiqueta de color" > .sdd/hermes/guion-cambio.out 2>&1 || true
   [ "$(git rev-parse HEAD)" = "$h" ] || return 1
-  git commit -qm "fix(guion): trabajo a medias de $NOMBRE" --trailer "Task: TASK-0" --trailer "Refs: FASE-0"
+  git commit -qm "fix(guion): trabajo a medias de $NOMBRE" --trailer "Task: ${task:-TASK-0}" --trailer "Refs: FASE-0" ||
+    salir failed "el guion no pudo commitear su trabajo"
 }
 case "$accion" in
   pide-cambio)  pide_cambio || salir failed "el proyecto cambió mientras trabajaba la caja: no se aplica nada"

@@ -60,11 +60,11 @@ DIF=$(jq -r --slurpfile r "$PUERTA" '. as $i | $r[0] | del(.tarjeta, .estado) | 
 [ -z "$DIF" ] || { echo "NOTARIO: rechazado — la copia de la puerta $GATE en el proyecto no es la que se mostró (cambió: $(echo $DIF | tr ' ' ','))" >&2; exit 1; }
 
 # Candado del repo (lib/candado.sh): no se firma con una etapa en marcha (sus commits y los del notario se pisarían).
-# Ocupado por una etapa → sale con 75 y quien llama reintenta más tarde (no es un rechazo); por otra firma, se espera.
+# Ocupado por una etapa → sale con 75 y quien llama reintenta más tarde (no es un rechazo); por otra firma o un /cambio, se espera.
 . "$ROOT/lib/candado.sh"
 ESPERA=0
 until candado_tomar "$REPO" firma "$GATE"; do
-  case "$CANDADO_OTRO" in firma*) [ "$ESPERA" -lt 600 ] && { sleep 2; ESPERA=$((ESPERA + 2)); continue; } ;; esac
+  case "$CANDADO_OTRO" in firma*|cambio*) [ "$ESPERA" -lt 600 ] && { sleep 2; ESPERA=$((ESPERA + 2)); continue; } ;; esac
   echo "NOTARIO: ocupado — $CANDADO_OTRO; se firmará cuando acabe" >&2; exit 75
 done
 trap candado_soltar EXIT
@@ -770,7 +770,8 @@ if ! hecho encadenado; then
     # la FASE en curso o vuelve a planificar con los requisitos nuevos), así que el tramo siguiente no se lanza ahora
     if [ "$VERBO" = corrijo ] || [ "$VERBO" = descarto ]; then cp "$PC" "$PC.peticion"   # ya dice quién pide qué
     else { echo "En la puerta «$(p .titulo)», $NOMBRE ($ROL) eligió respuestas que piden cambiar los requisitos:"; echo; cat "$PC"; } > "$PC.peticion"; fi
-    ORIGEN="puerta $GATE" "$ROOT/lanzar.sh" cambio "$REPO" "$(cat "$PC.peticion")" >/dev/null
+    # (con el candado que ya tiene esta firma)
+    SDD_CANDADO_PID=$$ ORIGEN="puerta $GATE" "$ROOT/lanzar.sh" cambio "$REPO" "$(cat "$PC.peticion")" >/dev/null
     rm -f "$PC.peticion"
     if [ "$VERBO" = corrijo ]; then RESUMEN="$RESUMEN · lanza un cambio de requisitos"
     elif [ "$VERBO" = descarto ]; then RESUMEN="$RESUMEN · lanza un cambio de requisitos para reescribir el criterio descartado"

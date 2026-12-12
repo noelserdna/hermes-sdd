@@ -1,11 +1,11 @@
 # Candado del repo (se carga con «source»): nunca dos etapas, ni una etapa y una firma, a la vez en el mismo proyecto.
 #
 #   <repo>/.sdd/hermes/lock/   pid (dueño) · arranque (hora de arranque del dueño, `ps -o lstart`) · quien (etapa |
-#                              firma | ejecutor) · run (lo que hace) · desde (epoch)
+#                              firma | cambio | ejecutor) · run (lo que hace) · desde (epoch)
 #
 # Lo toma etapa.sh para TODA la etapa (antes se tomaba por cada ejecución de Claude y, entre una y otra, otra etapa
-# podía colarse) y firmar.sh mientras firma. Los ejecutores (executors/claude.sh, hermes.sh) lo reutilizan si su dueño
-# es la etapa que los lanzó (SDD_CANDADO_PID); a mano, lo toman ellos. vigilar.sh y el encargado lo respetan.
+# podía colarse), firmar.sh mientras firma y «lanzar.sh cambio» mientras apunta la
+# petición. Los ejecutores (executors/claude.sh, hermes.sh) lo reutilizan si su dueño es la etapa que los lanzó (SDD_CANDADO_PID); a mano, lo toman ellos. vigilar.sh y el encargado lo respetan.
 # Robar un candado huérfano (su dueño murió) se hace con un segundo mkdir como exclusión: antes, «rm -rf; mkdir» dejaba
 # que dos procesos lo robaran a la vez.
 #

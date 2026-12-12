@@ -246,7 +246,7 @@ ofrece en vez de dejar solo `❌ Rechazar`. Jev nunca puede pulsarlo.
 |---|---|
 | `/puertas` | puertas pendientes |
 | `/estado [proyecto]` | en qué punto está cada proyecto |
-| `/cambio <proyecto> <petición>` | pedir un cambio o una funcionalidad nueva |
+| `/cambio <proyecto> <petición>` | pedir un cambio o una funcionalidad nueva (con una etapa en marcha, espera a que acabe y se lanza solo) |
 | `/mantenimiento [proyecto]` | lanzar ahora la revisión de mantenimiento |
 | `/pausar [proyecto\|todo] [ahora]` · `/reanudar [proyecto\|todo]` | parar y seguir |
 | `/anular <proyecto> <fase> <motivo>` | anular una aceptación ya firmada (queda registrado, no se borra nada) |

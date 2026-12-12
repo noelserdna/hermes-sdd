@@ -4,7 +4,8 @@
 #   lanzar.sh iniciar <repo>                          prepara el repo (sin LLM) y crea el primer tramo
 #   lanzar.sh preparar <repo>                         solo prepara el repo y el tablero (el encargado recoge la entrada)
 #   lanzar.sh siguiente <repo> <puerta> <resultado>   lo llama el notario al cerrar una puerta
-#   lanzar.sh cambio <repo> "<petición>"              un cambio o una funcionalidad nueva (también por /cambio)
+#   lanzar.sh cambio <repo> "<petición>"              un cambio o una funcionalidad nueva (también por /cambio);
+#                                                     con una etapa en marcha espera a que acabe y se lanza solo
 #   lanzar.sh adoptar <repo>                          un repo existente sin método: línea base desde el código
 #   lanzar.sh rehacer <repo> <N>                      vuelve a lanzar la FASE N: huecos (si quedan [PLAN GAP]) → implementar → aceptar
 #   lanzar.sh reintentar <repo> <etapa> [fase] [--de <tarjeta>]   repite una etapa con una tarjeta nueva
@@ -254,6 +255,34 @@ cierre() {  # cierre [padre] [título]: (huecos entre especificación y código,
   tarjeta "${2:-Cierre: puerta global y entrega}" "$p" 120m cierre
 }
 
+abrir_cambio() {  # abrir_cambio <petición.json>: su intent/INT-NNN.md, su commit y su tarjeta (con el candado tomado)
+  local PETICION ORIGEN INT YA="" N T t
+  PETICION=$(jq -r .peticion "$1"); ORIGEN=$(jq -r .origen "$1"); INT=$(jq -r '.int // empty' "$1")
+  asegurar_tablero
+  cd "$REPO"; mkdir -p intent .sdd/hermes
+  # El mismo origen (una puerta que el notario vuelve a encadenar) no abre otro cambio: se reutiliza su INT
+  [ -z "$ORIGEN" ] || YA=$(grep -lxF "Origen: $ORIGEN" intent/INT-*.md 2>/dev/null | head -1 || true)
+  if [ -n "$YA" ]; then
+    INT=$(basename "$YA" .md)
+  elif [ -z "$INT" ] || [ ! -f "intent/$INT.md" ]; then
+    N=$(( $(find intent -name 'INT-*.md' | wc -l) + 1 )); INT=$(printf 'INT-%03d' "$N")
+    # su número queda en la petición: si se corta antes de crear la tarjeta, la siguiente vez no abre otro INT
+    t=$(mktemp); jq --arg i "$INT" '.int = $i' "$1" > "$t" && mv "$t" "$1"
+    { echo "# $INT"; echo; echo "Petición literal ($(date +%Y-%m-%d)):"; echo; printf '%s\n' "$PETICION" | sed 's/^/> /'
+      [ -z "$ORIGEN" ] || { echo; echo "Origen: $ORIGEN"; }; } > "intent/$INT.md"
+  fi
+  # Solo su fichero: lo que haya en el índice (una etapa que cayó a medias, una persona trabajando) no es de este commit
+  git add -- "intent/$INT.md"
+  git diff --cached --quiet -- "intent/$INT.md" || git commit -qm "docs(intent): $INT" -- "intent/$INT.md"
+  echo "$INT" > .sdd/hermes/cambio-actual
+  # Lo que la FASE en curso tenía en cola (implementar, aceptar) espera al cambio: al aprobarlo, el tramo de
+  # requisitos aprobados la relanza con los requisitos nuevos. Si no, se hacía con los viejos y luego llegaban dos
+  # puertas a la vez, la de la FASE y la del cambio (simulador, escenario cambio_medio). Lo que ya corre, termina.
+  N=$(primera_sin_aceptar); [ -n "$N" ] && viejas_de_fase "$N"
+  T=$(tarjeta "Cambio $INT" - 60m cambio)
+  echo "Cambio $INT en marcha en $BOARD: $T"
+}
+
 tarjeta() {  # tarjeta <título> <padre|-> <runtime> <etapa> [fase] — imprime el id
   # Con ORIGEN (lo pone el notario: «puerta <id>»), la tarjeta lleva la línea «Origen: <origen> · <título>» y, si ya
   # existe una tarjeta viva con esa línea, se devuelve esa en vez de crear otra: el notario puede repetir el encadenado
@@ -381,27 +410,33 @@ case "$CMD" in
     T=$(tarjeta "Adoptar: requisitos desde el código" - 60m adoptar)
     echo "Adopción de $BOARD en marcha: $T" ;;
 
-  cambio)
-    PETICION=$3
-    asegurar_tablero
-    cd "$REPO"; mkdir -p intent .sdd/hermes
-    # El mismo origen (una puerta que el notario vuelve a encadenar) no abre otro cambio: se reutiliza su INT
-    YA=""; [ -z "${ORIGEN:-}" ] || YA=$(grep -lxF "Origen: $ORIGEN" intent/INT-*.md 2>/dev/null | head -1 || true)
-    if [ -n "$YA" ]; then
-      INT=$(basename "$YA" .md)
+  cambio)       # cambio <repo> "<petición>" · cambio <repo> --en-espera (lo llama etapa.sh al acabar: las que esperaban)
+    # Con el candado del repo (lib/candado.sh): el commit de la petición movía HEAD a mitad de una etapa y la caja tiraba
+    # todo su trabajo («el proyecto cambió mientras trabajaba la caja»). La petición se apunta primero y luego se intenta
+    # tomar el candado: si lo tiene una etapa, es ella quien la lanza al soltarlo, y no se pierde ni hay que repetirla.
+    # La cola vive en $HERMES_SDD_HOME, no en el repo: una etapa no puede escribir ahí una petición que nadie hizo.
+    COLA="${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/cambios/$BOARD"
+    if [ "${3:-}" = --en-espera ]; then MIA=""
     else
-      N=$(( $(find intent -name 'INT-*.md' | wc -l) + 1 )); INT=$(printf 'INT-%03d' "$N")
-      { echo "# $INT"; echo; echo "Petición literal ($(date +%Y-%m-%d)):"; echo; printf '%s\n' "$PETICION" | sed 's/^/> /'
-        [ -z "${ORIGEN:-}" ] || { echo; echo "Origen: $ORIGEN"; }; } > "intent/$INT.md"
-      git add "intent/$INT.md" && git commit -qm "docs(intent): $INT"
+      [ -n "${3:-}" ] || { echo "uso: lanzar.sh cambio <repo> \"<petición>\"" >&2; exit 2; }
+      mkdir -p "$COLA"; MIA="$COLA/$(date +%s)-$$.json"
+      jq -n --arg r "$REPO" --arg p "$3" --arg o "${ORIGEN:-}" '{repo: $r, peticion: $p, origen: $o}' > "$MIA.t" && mv "$MIA.t" "$MIA"
     fi
-    echo "$INT" > .sdd/hermes/cambio-actual
-    # Lo que la FASE en curso tenía en cola (implementar, aceptar) espera al cambio: al aprobarlo, el tramo de
-    # requisitos aprobados la relanza con los requisitos nuevos. Si no, se hacía con los viejos y luego llegaban dos
-    # puertas a la vez, la de la FASE y la del cambio (simulador, escenario cambio_medio). Lo que ya corre, termina.
-    N=$(primera_sin_aceptar); [ -n "$N" ] && viejas_de_fase "$N"
-    T=$(tarjeta "Cambio $INT" - 60m cambio)
-    echo "Cambio $INT en marcha en $BOARD: $T" ;;
+    . "$ROOT/lib/candado.sh"
+    ESPERA=0
+    until candado_tomar "$REPO" cambio "${MIA:+petición}"; do
+      # una firma u otro cambio acaban en segundos: se espera (menos que los 60 s que da el canal); una etapa, no
+      case "$CANDADO_OTRO" in etapa*) ;; *) [ "$ESPERA" -lt "${HERMES_SDD_ESPERA_CAMBIO_S:-40}" ] && { sleep 2; ESPERA=$((ESPERA + 2)); continue; } ;; esac
+      echo "Cambio apuntado en $BOARD: hay trabajo en marcha ($CANDADO_OTRO). Se lanza solo en cuanto acabe la etapa; no hace falta repetirlo."
+      exit 0
+    done
+    # (la pedida ahora, si falla, se dice a quien la pidió y no queda en la cola: la repetirá)
+    trap '[ -z "$MIA" ] || rm -f "$MIA"; candado_soltar' EXIT
+    for C in "$COLA"/*.json; do
+      [ -f "$C" ] && [ "$(jq -r .repo "$C")" = "$REPO" ] || continue
+      abrir_cambio "$C"
+      rm -f "$C"
+    done ;;
 
   siguiente)
     GATE=$3; RESULTADO=$4

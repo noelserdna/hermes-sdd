@@ -257,10 +257,11 @@ esc_cambio_en_marcha() {
   local r; r=$(ultima 'Implementar FASE-0')
   grep "^Implementar FASE-0" "$LOG" | head -1 | grep -q '"outcome":"done"' \
     && ok "cambio con etapa en marcha: la implementación conserva su trabajo" || bad "cambio con etapa en marcha: la etapa cae: $(echo "$r" | jq -r .reason)"
-  local c f; c=$(git -C "$R" log --format=%H --grep='^docs(intent)' -1); f=$(git -C "$R" show --format= --name-only "${c:-HEAD}" | tr '\n' ' ')
+  local c f; c=$(git -C "$R" log --format=%H --grep='^docs(intent): INT-001' -1); f=$(git -C "$R" show --format= --name-only "${c:-HEAD}" | tr '\n' ' ')
   [ -n "$c" ] && [ "$f" = "intent/INT-001.md " ] \
     && ok "cambio con etapa en marcha: el commit del cambio lleva solo su fichero" || bad "cambio con etapa en marcha: el commit del cambio lleva: $f"
-  grep -q "etiqueta de color" "$R/intent/INT-001.md" 2>/dev/null && [ "$(ls "$R/intent" | wc -l | tr -d ' ')" = 1 ] \
+  # (INT-002, si sale, es otro: lo abren las respuestas de la puerta de requisitos del cambio)
+  grep -q "etiqueta de color" "$R/intent/INT-001.md" 2>/dev/null && [ "$(grep -l "etiqueta de color" "$R"/intent/*.md | wc -l | tr -d ' ')" = 1 ] \
     && git -C "$R" tag -l | grep -qx requirements-v1.1 \
     && ok "cambio con etapa en marcha: la petición se lanza sola al acabar la etapa y llega a requirements-v1.1" \
     || bad "cambio con etapa en marcha: $(ls "$R/intent" 2>/dev/null | tr '\n' ' ') $(git -C "$R" tag -l | tr '\n' ' ')"

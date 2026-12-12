@@ -168,7 +168,13 @@ interrumpida() {
   exit 143
 }
 trap 'interrumpida TERM' TERM; trap 'interrumpida HUP' HUP; trap 'interrumpida INT' INT
-trap candado_soltar EXIT
+al_salir() {  # suelta el candado y lanza los /cambio pedidos mientras corría la etapa (lanzar.sh cambio los dejó en espera)
+  candado_soltar
+  if $CON_CANDADO && [ -z "${HERMES_SDD_SIN_KANBAN:-}" ] && ls "$HOME_SDD/cambios/$BOARD"/*.json >/dev/null 2>&1; then
+    bash "$ROOT/lanzar.sh" cambio "$REPO" --en-espera >> "$REPO/.sdd/hermes/cambios-en-espera.log" 2>&1 || true
+  fi
+}
+trap al_salir EXIT
 # ── Antes de gastar nada: ¿el proyecto está en pausa? ¿la cuota de Claude está agotada? ────────────────────────────
 HOME_SDD=${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}
 BOARD=$(slug "$(basename "$REPO")")   # lib/comun.sh: el mismo nombre que da el plugin
@@ -180,12 +186,12 @@ if [ "$EJEC" = claude ] && [ -f "$HOME_SDD/cuota.json" ]; then
   [ "$R" -gt "$(date +%s)" ] && fin "$(jq -nc --arg r "$R" '{outcome:"scheduled", reason:"cuota de Claude agotada", reset_at:$r}')"
 fi
 
-# ── Candado del repo para toda la etapa (lib/candado.sh). Si lo tiene una firma, se espera a que acabe (el notario
+# ── Candado del repo para toda la etapa (lib/candado.sh). Si lo tiene una firma o un /cambio, se espera a que acabe (el notario
 #    lanza el tramo siguiente antes de terminar); si lo tiene otra etapa, «busy» sin tocar nada (ni sus servidores).
 ESPERA=0
 until candado_tomar "$REPO" etapa "$ETAPA${FASE:+-$FASE}"; do
   case "$CANDADO_OTRO" in
-    firma*) [ "$ESPERA" -lt "${HERMES_SDD_ESPERA_CANDADO_S:-600}" ] && { sleep 5; ESPERA=$((ESPERA + 5)); continue; } ;;
+    firma*|cambio*) [ "$ESPERA" -lt "${HERMES_SDD_ESPERA_CANDADO_S:-600}" ] && { sleep 5; ESPERA=$((ESPERA + 5)); continue; } ;;
   esac
   fin "$(jq -nc --arg r "ya hay una ejecución viva en este repo ($CANDADO_OTRO)" '{outcome:"busy", reason:$r}')"
 done
