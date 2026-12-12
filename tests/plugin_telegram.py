@@ -390,8 +390,74 @@ async def sin_mensaje():
     for g in ("m_1", "m_2", "m_3"): (HOME / f"puertas/{g}.json").unlink()
     (HOME / "pendientes.json").unlink(missing_ok=True)
 
+async def rafagas():
+    # CA-9: Telegram frena las ráfagas con RetryAfter («espera N s»). La puerta de requisitos de material-montana12 no
+    # cabe en un mensaje: va su detalle en trozos y luego la puerta. Si el freno llega a mitad, la vuelta siguiente (5 s)
+    # insistía sin esperar y volvía a mandar el detalle ya publicado.
+    from telegram.error import RetryAfter
+    for f in HOME.glob("puertas/*.json"): f.unlink()
+    (HOME / "jev.json").write_text(json.dumps({"defecto": "humano"}))
+    real = json.loads((ROOT / "tests/fixtures/banco/material-montana12/.sdd/hermes/puertas/g1795352022f52b.json").read_text())
+    gid = real["id"]; idx = HOME / f"puertas/{gid}.json"
+    lee = lambda: json.loads(idx.read_text())
+    class Frenado(Bot):
+        """Frena (RetryAfter de `s` segundos) los intentos que digan `en`; cuenta todos los intentos."""
+        def __init__(b, en, s=1): super().__init__(); b.en, b.s, b.intentos, b.a = set(en), s, 0, []
+        def freno(b):
+            b.intentos += 1
+            if b.intentos in b.en: raise RetryAfter(b.s)
+        async def send_message(b, chat_id, text, **k): b.freno(); b.a.append(str(chat_id)); return await super().send_message(chat_id, text, **k)
+        async def edit_message_text(b, **k): b.freno(); return await super().edit_message_text(**k)
+        async def send_media_group(b, **k): b.freno(); return await super().send_media_group(**k)
+    app = m._RT["app"]
+    def pon(b, **extra):
+        m._RT["app"] = NS(bot=b)
+        idx.write_text(json.dumps({**real, "tablero": "", "repo": str(R), "estado": "abierta", **extra}))
+    m.log.disabled = True
+    try:
+        limpio = Frenado([]); pon(limpio); await m._vuelta(1)
+        todo_ = [t for t, _ in limpio.enviados]
+        ok(len(todo_) >= 2 and lee()["telegram"], f"sin freno: detalle y puerta, {len(todo_)} mensajes")
+        b = Frenado([len(todo_)]); pon(b); await m._vuelta(1)   # el freno cae en el último: la puerta con sus botones
+        await m._vuelta(1)
+        ok(b.intentos == len(todo_) and not lee().get("telegram"), f"frenado: la vuelta siguiente espera lo que pide Telegram ({b.intentos} intentos de {len(todo_)})")
+        await asyncio.sleep(2.2); await m._vuelta(1)
+        ok([t for t, _ in b.enviados] == todo_, f"y al acabar la espera llega lo que faltaba, sin repetir el detalle ({[t[:25] for t, _ in b.enviados]})")
+        ok(bool(lee().get("telegram")) and "tg_envio" not in lee(), "la puerta queda publicada, sin restos del envío a medias")
+        n = b.intentos; await m._vuelta(1); ok(b.intentos == n, "y no se vuelve a mandar")
+        # dos personas: el freno cae en la segunda; la primera no recibe la puerta dos veces
+        os.environ.pop("TELEGRAM_HOME_CHANNEL")
+        (HOME / "aprobadores.json").write_text(json.dumps({p: {"nombre": p, "rol": "Cliente", "canales": {"telegram": c, "dashboard": p}} for p, c in (("ana", "111"), ("bea", "222"))}))
+        b = Frenado([len(todo_) + 1]); pon(b); await m._vuelta(1)
+        # entre medias alguien decide desde el panel: la de Ana (ya publicada) también se pone al día
+        m.N.decidir(gid, "acepto", "", "ana", "dashboard", "ana", {})
+        p = lee(); p["firmar_en"] = time.time() + 600; idx.write_text(json.dumps(p))
+        await asyncio.sleep(2.2); await m._vuelta(1); await m._vuelta(1)
+        ok(b.a.count("111") == len(todo_) and b.a.count("222") >= 1 and [t["chat"] for t in lee().get("telegram") or []] == [111, 222],
+           f"con dos personas, la que ya la tenía no la recibe otra vez ({b.a})")
+        ok(any("desde el panel" in t for t, _ in b.editados), "y su mensaje se pone al día con lo que se decidió mientras tanto")
+        os.environ["TELEGRAM_HOME_CHANNEL"] = "111"
+        # una edición frenada no se da por hecha: el mensaje se quedaba con los botones viejos para siempre
+        b = Frenado([1]); pon(b, estado="superada", superada_por="otra", telegram=[{"chat": 111, "msg": 5}], tg_vista="abierta|1||{}")
+        firma = HOME / "puertas/zz.json"   # y mientras dura el freno, lo ya decidido se firma igual
+        (R / ".sdd/hermes/decisiones/zz.json").write_text("{}")
+        firma.write_text(json.dumps({"id": "zz", "tipo": "plan", "estado": "decidida", "repo": str(R), "tablero": "", "titulo": "Plan",
+            "firmar_en": 0, "telegram": [{"chat": 111, "msg": 6}], "decision": {"actor": {"canal": "telegram"}}}))
+        await m._vuelta(1)
+        ok(json.loads(firma.read_text())["estado"] == "firmada", "con Telegram frenado se sigue firmando")
+        firma.unlink(); await asyncio.sleep(2.2); await m._vuelta(1)
+        ok(any("ya no vale" in t for t, _ in b.editados), f"una edición frenada se repite al acabar la espera ({len(b.editados)} ediciones)")
+        # Ver demo frenada un momento: espera y la manda
+        b = Frenado([1])
+        try: await m._enviar_demo(b, 111, puerta); e = ""
+        except Exception as x: e = type(x).__name__
+        ok(("fotos", None) in b.enviados and not e, f"Ver demo con un freno corto: espera y la envía ({e or b.enviados})")
+    finally:
+        m.log.disabled = False; m._RT["app"] = app; os.environ["TELEGRAM_HOME_CHANNEL"] = "111"; idx.unlink(missing_ok=True)
+        (HOME / "aprobadores.json").write_text(json.dumps({"andres": {"nombre": "Andrés", "rol": "Cliente", "canales": {"telegram": "111"}}}))
+
 async def todo():
-    await main(); await sin_mensaje(); await formulario_y_operacion(); await jev(); await superada(); await firmada_fuera()
+    await main(); await sin_mensaje(); await rafagas(); await formulario_y_operacion(); await jev(); await superada(); await firmada_fuera()
     await reintentos(); await puerta_rota(); await cerrojos()
 
 asyncio.run(todo()); sys.exit(1 if fallos else 0)
