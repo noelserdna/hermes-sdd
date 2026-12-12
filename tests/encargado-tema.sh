@@ -23,7 +23,8 @@ repo() { git init -q -b main "$T/$1" && git -C "$T/$1" commit -q --allow-empty -
 espera() { for _ in $(seq 40); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 cat > "$T/api.mjs" <<'JS'
 import http from "node:http";
-http.createServer((q, r) => { q.resume(); q.on("end", () => r.end(JSON.stringify({ ok: true, result: { message_thread_id: 4242, message_id: 1 } }))); })
+import fs from "node:fs";
+http.createServer((q, r) => { fs.appendFileSync(process.env.FALSO + "/api", q.url.split("/").pop() + "\n"); q.resume(); q.on("end", () => r.end(JSON.stringify({ ok: true, result: { message_thread_id: 4242, message_id: 1 } }))); })
   .listen(0, "127.0.0.1", function () { console.log(this.address().port); });
 JS
 node "$T/api.mjs" > "$T/puerto" & SRV=$!
@@ -48,6 +49,13 @@ espera '[ -s "$T/usr1" ]' && ok "crear: pide al gateway que se reinicie al queda
 grep -q "en un minuto" <<< "$o" && bad "promete el tema «en un minuto»" || ok "no promete una hora que no puede cumplir"
 [ -f "$M/sdd-p-tienda" ] && [ "$(sed -n 1p "$M/sdd-p-tienda")" = "$GW" ] && [ "$(sed -n 3p "$M/sdd-p-tienda")" = "$T/tienda" ] \
   && ok "queda la marca de ruta pendiente, con el gateway que aún no la ha cargado" || bad "marca: $(cat "$M/sdd-p-tienda" 2>&1)"
+# CA-3: escrita en la configuración no es lo mismo que cargada: hasta que arranque otro gateway nadie atiende ese tema
+[ "$(bash "$ROOT/encargado.sh" destino "$T/tienda")" = local ] && ! grep -q -- "--deliver telegram" "$T/f/log" \
+  && ok "ruta escrita y sin cargar: el vigía avisa en local" || bad "ruta sin cargar: destino $(bash "$ROOT/encargado.sh" destino "$T/tienda") $(grep -o -- '--deliver .*' "$T/f/log" | tr '\n' ' ')"
+n=$(grep -v "^-p " "$T/f/log" | grep "config set" | cut -d' ' -f3 | tr '\n' ' ')
+[ "$n" = "gateway.profile_routes " ] && ok "enlazar es una sola escritura de configuración" || bad "enlazar escribe: $n(la de dm_topics reinicia el adaptador de Telegram a mitad de /encargado)"
+bash "$ROOT/encargado.sh" crear "$T/tienda" >/dev/null 2>&1
+[ "$(grep -c createForumTopic "$T/f/api")" = 1 ] && ok "crear otra vez con el tema pendiente no crea otro tema" || bad "temas creados: $(grep -c createForumTopic "$T/f/api")"
 
 # 2. sin quien lo vuelva a levantar (`hermes gateway run` a mano), la señal lo apagaría: no se manda, y se dice
 repo suelto; gateway false; o=$(bash "$ROOT/encargado.sh" crear "$T/suelto" 2>&1); sleep 0.5
@@ -66,7 +74,7 @@ PJ="$H/profiles/sdd-p-tienda/cron"; mkdir -p "$PJ"
 echo '{"jobs":[{"id":"a","name":"vigia","deliver":"local","monitor_state":{"last_output_hash":"x"}}]}' > "$PJ/jobs.json"; : > "$T/f/log"
 o=$(bash "$ROOT/encargado.sh" activar "$T/tienda" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q -- "cron edit a .*--deliver telegram:12345:4242" "$T/f/log" && jq -e '.jobs[0] | has("monitor_state") | not' "$PJ/jobs.json" >/dev/null \
-  && [ ! -f "$M/sdd-p-tienda" ] && ok "activar: el vigía avisa en el tema, vuelve a mirar todo y la marca desaparece" || bad "activar: $rc $o $(cat "$T/f/log")"
+  && [ ! -f "$M/sdd-p-tienda" ] && [ "$(bash "$ROOT/encargado.sh" destino "$T/tienda")" = telegram:12345:4242 ] && ok "activar: el vigía avisa en el tema, vuelve a mirar todo y la marca desaparece" || bad "activar: $rc $o $(cat "$T/f/log")"
 # repetir el enlace con la ruta ya cargada no pide otro reinicio
 o=$(bash "$ROOT/encargado.sh" tema "$T/tienda" 12345 4242 2>&1); [ ! -f "$M/sdd-p-tienda" ] && ok "volver a enlazar el mismo tema no lo deja pendiente otra vez" || bad "mismo tema: $o"
 { grep -q "gateway restart" "$T/f/log" || pgrep -f "gateway restart.*$T/" >/dev/null; } && bad "sigue lanzando «hermes gateway restart»" || ok "nadie lanza «hermes gateway restart»"
