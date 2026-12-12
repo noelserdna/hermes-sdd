@@ -38,6 +38,9 @@ estacion() {  # ejecuta las tarjetas listas de la estación hasta que no quede n
     out=$(bash -c "$cmd" 2>>"$LOG" | tail -1); echo "$(k show "$id" --json | jq -r '.task.title // .title') → $out" >> "$LOG"
     o=$(echo "$out" | jq -r '.outcome // empty' 2>/dev/null)
     if [ "$o" = done ]; then k complete "$id" --summary "$(echo "$out" | jq -r '.resumen // "hecho"')" >/dev/null 2>&1
+    elif [ "$o" = scheduled ]; then   # kanban_schedule con el reason y el until del JSON, tal cual
+      local u; u=$(echo "$out" | jq -r '.until // empty')
+      k schedule "$id" "$(echo "$out" | jq -r '.reason // ""')" ${u:+--until "$u"} >> "$LOG" 2>&1
     else k block "$id" --kind capability "$(echo "$out" | jq -r '.reason // "sin JSON"' 2>/dev/null || echo 'sin JSON')" >/dev/null 2>&1; fi
   done
 }
@@ -271,8 +274,42 @@ esc_cambio_en_marcha() {
     || bad "cambio con etapa en marcha: $(tarjetas | jq -c '[.[] | {title, status}]')"
 }
 
+# 8. Etapa aparcada con hora (EJ-1): la despierta el kanban, sin el plugin delante. Antes solo la levantaba el bucle del
+#    gateway al caducar cuota.json, y con la caja (que no dice la hora ni escribe cuota.json) nadie: parada para siempre.
+#    Y si el candado del repo lo tiene otra etapa («busy»), vuelve sola a los 10 min en vez de quedar bloqueada
+esc_aparcada() {
+  nuevo aparcada '{"implementar-0": ["cuota:6", "cuota", "replay"]}' || return
+  decide_a() {
+    local p=$1 t; t=$(jq -r '.tipo + ":" + (.fase // "")' "$HERMES_SDD_HOME/puertas/$p.json")
+    case "$t" in fase:0|fallo:*) return 1 ;; *) camino_feliz "$p" ;; esac
+  }
+  impl() { tarjetas | jq -c '[.[] | select(.title | startswith("Implementar FASE-0"))][0] | {status, scheduled_until}'; }
+  correr decide_a 60
+  local e; e=$(impl)
+  jq -e '.status == "scheduled" and (.scheduled_until | type) == "number"' <<< "$e" >/dev/null \
+    && ok "aparcada: sin cuota, la tarjeta queda en «scheduled» con su hora" || bad "aparcada: $e"
+  sleep 7; e=$(impl)
+  [ "$(jq -r .status <<< "$e")" = ready ] && ok "aparcada: pasada la hora, «kanban list» la devuelve a ready" || { bad "aparcada: pasada su hora sigue $e"; k unblock "$(tarjetas | jq -r '[.[] | select(.title | startswith("Implementar FASE-0"))][0].id')" >/dev/null 2>&1; }
+  estacion; e=$(impl)
+  jq -e --argjson n "$(date +%s)" '.status == "scheduled" and ((.scheduled_until // 0) - $n | . > 3000 and . < 4200)' <<< "$e" >/dev/null \
+    && ok "aparcada: si no se sabe cuándo se renueva la cuota, vuelve dentro de 1 h" || bad "aparcada sin hora: $e"
+  # otra etapa tiene el candado del repo
+  local l="$R/.sdd/hermes/lock" id; id=$(tarjetas | jq -r '[.[] | select(.title | startswith("Implementar FASE-0"))][0].id')
+  sleep 120 & local o=$!
+  mkdir -p "$l"; echo "$o" > "$l/pid"; echo etapa > "$l/quien"; echo otra > "$l/run"
+  k unblock "$id" >/dev/null 2>&1
+  HERMES_SDD_BUSY_ESPERA_S=6 estacion; e=$(impl)
+  jq -e '.status == "scheduled" and (.scheduled_until | type) == "number"' <<< "$e" >/dev/null \
+    && ok "repo ocupado: la tarjeta espera su turno con hora, no queda bloqueada" || { bad "repo ocupado: $e"; k unblock "$id" >/dev/null 2>&1; }
+  { kill "$o"; wait "$o"; } 2>/dev/null; rm -rf "$l"; sleep 7
+  correr decide_a 60
+  [ "$(abierta | xargs -I{} jq -r '.tipo + ":" + .fase' "$HERMES_SDD_HOME/puertas/{}.json" 2>/dev/null)" = "fase:0" ] \
+    && [ -z "$(tarjetas | jq -r '.[] | select(.status == "blocked" and .assignee == "sdd-estacion") | .id')" ] \
+    && ok "repo ocupado: al soltarse el candado sigue sola hasta la puerta de la FASE-0" || bad "repo ocupado: $(tarjetas | jq -c '[.[] | {title, status}]')"
+}
+
 # Cada escenario es independiente (su kanban, su HOME, su repo): corren a la vez y se cuentan al final
-ESC=${*:-rechazo fallo rechazo_cambio descarto entrega cambio_medio cambio_en_marcha}
+ESC=${*:-rechazo fallo rechazo_cambio descarto entrega cambio_medio cambio_en_marcha aparcada}
 for e in $ESC; do ( fail=0; "esc_$e"; exit $fail ) > "$BASE/$e.out" 2>&1 & done
 wait
 for e in $ESC; do cat "$BASE/$e.out"; grep -q '^FAIL' "$BASE/$e.out" && fail=1; grep -q '^ok' "$BASE/$e.out" || { echo "FAIL $e: no comprobó nada"; fail=1; }; done

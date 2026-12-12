@@ -10,9 +10,14 @@ R="$T/practica"; bash "$ROOT/practicar.sh" "$ROOT/grabaciones/todo-app" "$R" --s
 git -C "$R" config user.email a@a; git -C "$R" config user.name Alumna
 B=$(basename "$R" | tr '[:upper:]' '[:lower:]')
 outcome() { bash "$ROOT/etapa.sh" "$R" "$@" | tail -1; }
+# la hora a la que despierta una aparcada: «until» ISO8601 con zona y el mismo instante en el reason (SCHEDULED_UNTIL=),
+# que Hermes lee aunque el agente de la estación no rellene el parámetro. Sale 0 si vale y es el epoch $2 (±$3 s)
+hasta() { jq -e --argjson e "$2" --argjson m "${3:-0}" '(.until // "") as $u | ($u | test("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"))
+  and (.reason | contains("SCHEDULED_UNTIL=" + $u)) and (($u | fromdate) - $e | fabs) <= $m' <<< "$1" >/dev/null 2>&1; }
 
 mkdir -p "$HERMES_SDD_HOME/pausa"; touch "$HERMES_SDD_HOME/pausa/$B"
 o=$(outcome plan); [ "$(echo "$o" | jq -r .outcome)" = scheduled ] && ok "proyecto en pausa → la etapa se aparca" || bad "pausa: $o"
+jq -e '(has("until") or (.reason | test("SCHEDULED_UNTIL"))) | not' <<< "$o" >/dev/null && ok "la pausa no lleva hora: solo la levanta /reanudar" || bad "pausa con hora: $o"
 rm "$HERMES_SDD_HOME/pausa/$B"; touch "$HERMES_SDD_HOME/pausa/_todo"
 o=$(outcome plan); [ "$(echo "$o" | jq -r .outcome)" = scheduled ] && ok "pausa global → también se aparca" || bad "pausa global: $o"
 rm "$HERMES_SDD_HOME/pausa/_todo"
@@ -21,6 +26,7 @@ rm "$HERMES_SDD_HOME/pausa/_todo"
 jq -n --arg r "$(( $(date +%s) + 600 ))" '{reset_at: ($r|tonumber)}' > "$HERMES_SDD_HOME/cuota.json"
 jq '.ejecutor="claude"' "$R/.sdd/hermes/hermes-sdd.json" > "$T/c" && cp "$T/c" "$R/.sdd/hermes/hermes-sdd.json"
 o=$(outcome plan); [ "$(echo "$o" | jq -r .outcome)" = scheduled ] && [ -n "$(echo "$o" | jq -r .reset_at)" ] && ok "cuota agotada → se aparca con la hora de reinicio" || bad "cuota: $o"
+hasta "$o" "$(jq -r .reset_at "$HERMES_SDD_HOME/cuota.json")" && ok "cuota agotada → until en ISO8601 con zona, la hora del reinicio, y en el reason" || bad "cuota sin until: $o"
 jq '.ejecutor="replay"' "$R/.sdd/hermes/hermes-sdd.json" > "$T/c" && cp "$T/c" "$R/.sdd/hermes/hermes-sdd.json"
 rm "$HERMES_SDD_HOME/cuota.json"
 # Claude sin sesión (error de autenticación): se aparca 15 min y queda anotado como «sesion», no es un fallo de la etapa
@@ -33,6 +39,7 @@ chmod +x "$FB/claude"; SB=$(mktemp -d); git -C "$SB" init -q
 o=$(CLAUDE_BIN="$FB/claude" bash "$ROOT/executors/claude.sh" "$SB" prueba "hola" 2>/dev/null | tail -1)
 [ "$(echo "$o" | jq -r .outcome)" = scheduled ] && [ "$(jq -r .motivo "$HERMES_SDD_HOME/cuota.json")" = sesion ] \
   && ok "Claude sin sesión → se aparca (no gasta el reintento) y queda anotado para avisar de /login" || bad "sin sesión: $o"
+hasta "$o" "$(( $(date +%s) + 900 ))" 30 && ok "Claude sin sesión → until dentro de 15 min" || bad "sesión sin until: $o"
 # límite semanal con la hora en texto («resets 6pm»): se aparca hasta esa hora, no es un fallo de la etapa
 cat > "$FB/claude" <<'C'
 #!/usr/bin/env bash

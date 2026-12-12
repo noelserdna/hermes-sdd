@@ -13,6 +13,8 @@
 #     cambio        aplica el cambio en curso como la skill real: requisitos con la versión siguiente (Status: Review)
 #     pide-cambio   a mitad del trabajo (con un fichero ya en el índice) una persona pide /cambio desde otro proceso; como
 #                   la caja (lib/caja-aplicar.sh), si HEAD se movió mientras tanto no aplica nada y termina mal; si no, replay
+#     cuota:<s>     la cuota de Claude se agotó y se renueva dentro de <s> segundos; «cuota» a secas, sin decir cuándo
+#                   (como la caja, que no lee la hora)
 #     impugna       una ronda adversarial que deja una impugnación abierta (WEAKENED-ASSERT) sobre REQ-F-001 AC1
 # Cada prompt queda en .sdd/hermes/guion-prompts/<nombre>-<n>.txt (para comprobar qué recibió la etapa).
 set -uo pipefail
@@ -71,6 +73,8 @@ case "$accion" in
   nada)         salir done "ok" ;;
   commit)       commit; salir done "ok" ;;
   commit+falla) commit; salir failed "el guion: el intento hizo su trabajo y cayó por otra cosa" ;;
+  cuota)        salir scheduled "cuota de Claude agotada" ;;
+  cuota:*)      jq -nc --argjson s "${accion#cuota:}" '{outcome:"scheduled", reason:"cuota de Claude agotada", run:"guion", reset_at:(now + $s | floor | tostring)}'; exit 0 ;;
   falla)        salir failed "el guion: falla sin tocar nada" ;;
   *)            salir failed "acción de guion desconocida: $accion" ;;
 esac

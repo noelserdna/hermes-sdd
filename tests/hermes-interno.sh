@@ -17,6 +17,7 @@ cat > "$T/bin/hermes" <<'H'
 case "$*" in
   "plugins validate"*) echo '{"ok": true}' ;;
   "kanban create --help") echo "usage: --body --json" ;;      # sin --initial-status
+  "kanban schedule --help") echo "usage: task_id [reason ...]" ;;   # sin --until (Hermes < 1.0)
   "cron create --help"|"cron edit --help") echo "--monitor-script" ;;
 esac
 H
@@ -24,6 +25,7 @@ chmod +x "$T/bin/hermes"
 o=$(PATH="$T/bin:$PATH" HERMES_AGENT_DIR="$T/src" bash "$ROOT/lib/comprobar-hermes.sh"); rc=$?
 [ $rc = 1 ] && echo "$o" | grep -q '^FALTA kanban create --initial-status' && echo "$o" | grep -q '^FALTA web_server' \
   && ok "un Hermes sin --initial-status ni la identidad del panel: lo dice y sale 1" || bad "falso: $rc $o"
+echo "$o" | grep -q '^FALTA kanban schedule --until' && ok "un Hermes sin schedule --until (una etapa aparcada no volvería a su hora): lo dice" || bad "schedule --until: $o"
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")
