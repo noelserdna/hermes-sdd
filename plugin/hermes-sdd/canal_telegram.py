@@ -246,6 +246,18 @@ async def _decidir(bot, gid: str, verbo: str, texto: str, user, persona: str, pr
     return f"Hecho. Tienes {N.duracion(N.deshacer_s())} para deshacerlo si te has equivocado."
 
 
+def _origen(q, puerta: dict) -> tuple[int, str]:
+    """(chat, mensaje) de un toque. En un chat privado con temas Telegram puede mandarlo sin `message` (Hermes 1.0.2 lo
+    arregla solo para sus tarjetas: dm_topic_callbacks.py): el chat privado es el id de quien pulsa y el mensaje, el que
+    la puerta guardó al publicarse en ese chat ("" si no lo guardó). Nunca el chat de otra persona."""
+    if q.message is not None:
+        return q.message.chat_id, str(q.message.message_id)
+    uid = q.from_user.id
+    guardados = puerta.get("telegram")
+    msg = next((t.get("msg") for t in (guardados if isinstance(guardados, list) else []) if str(t.get("chat")) == str(uid)), "")
+    return uid, str(msg)
+
+
 async def _on_boton(update, context) -> None:
     P._asegurar_bucle()
     q = update.callback_query
@@ -262,6 +274,7 @@ async def _on_boton(update, context) -> None:
         await q.answer("No conozco esta puerta", show_alert=True)
         return
     bot = context.bot
+    chat, mensaje = _origen(q, puerta)
     if verbo == "deshacer":
         try:
             puerta = N.deshacer(gid, persona)
@@ -286,7 +299,7 @@ async def _on_boton(update, context) -> None:
         return
     if verbo == "ver":
         await q.answer("Te envío la demo…")
-        await _enviar_demo(bot, q.message.chat_id, puerta)
+        await _enviar_demo(bot, chat, puerta)
         await _sincronizar(bot, N.marcar(gid, ver_at=puerta.get("ver_at") or time.time()))
         return
     opcion = next((o for o in puerta.get("opciones", []) if o["verbo"] == verbo), None)
@@ -310,12 +323,11 @@ async def _on_boton(update, context) -> None:
                            "Cada fallo grave queda firmado a tu nombre con ese motivo."), "Se pueden asumir porque…"
         else:
             pide, hueco = f"{opcion['etiqueta']}: responde a este mensaje explicando qué quieres, con tus palabras.", "Qué falta o qué cambiar…"
-        m = await bot.send_message(chat_id=q.message.chat_id, text=pide,
+        m = await bot.send_message(chat_id=chat, text=pide,
                                    reply_markup=ForceReply(selective=True, input_field_placeholder=hueco))
         _pendientes_guardar(m.message_id, (gid, verbo, persona))
         return
-    aviso = await _decidir(bot, gid, verbo, "", q.from_user, persona,
-                           {"msg": str(q.message.message_id), "cb": q.id})
+    aviso = await _decidir(bot, gid, verbo, "", q.from_user, persona, {"msg": mensaje, "cb": q.id})
     await q.answer(aviso)
 
 
