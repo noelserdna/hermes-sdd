@@ -43,6 +43,18 @@ o=$(con_perfiles '.global = {plugins: {enabled: ["google"], disabled: ["hermes-s
 echo "$o" | grep -q '^AVISO.*hermes-sdd.*no está activo' && ok "hermes-sdd apagado en el perfil por defecto: lo avisa" || bad "hermes-sdd apagado: $(echo "$o" | grep -v FALTA)"
 o=$(con_perfiles '.global = {plugins: {enabled: ["google", "hermes-sdd"], disabled: []}} | .perfiles = {}')
 echo "$o" | grep -q '^AVISO' && bad "avisa con el plugin activo: $o" || { echo "$o" | grep -q '^ok.*hermes-sdd' && ok "hermes-sdd activo: sin aviso" || bad "no mira si hermes-sdd está activo"; }
+# R9b: un encargado solo contesta en su tema si UN gateway atiende a varios perfiles (multiplex) y el suyo está entre los
+# que sirve. Si no, Hermes descarta los mensajes del tema y solo lo dice en su log («Rejecting profile route
+# 'encargado-…': target profile … is not served», hermes-win, 12-dic). Lo dice gateway_state.json, con el gateway en marcha
+con_gateway() {  # con_gateway <gateway_state.json, como filtro de jq> [pid]: con la ruta de tema de un encargado
+  mkdir -p "$T/casag/.hermes"; jq -n --argjson pid "${2:-$$}" "{pid: \$pid, gateway_state: \"running\", multiplex_standalone_reason: null, served_profiles: [\"default\", \"sdd-ejecutor\", \"sdd-estacion\", \"sdd-p-tienda\"]} | $1" > "$T/casag/.hermes/gateway_state.json"
+  HOME="$T/casag" con_perfiles '.global = {plugins: {enabled: ["hermes-sdd"]}, gateway: {profile_routes: [{name: "encargado-tienda", platform: "telegram", chat_id: "111", thread_id: "50300", profile: "sdd-p-tienda"}, {name: "ventas", platform: "telegram", chat_id: "222", profile: "ventas"}]}} | .perfiles = {}'; }
+o=$(con_gateway .); echo "$o" | grep -q '^AVISO' && bad "avisa con todo bien: $(echo "$o" | grep AVISO)" || { echo "$o" | grep -q '^ok.*gateway.*perfiles' && ok "el gateway sirve al encargado con tema: sin aviso" || bad "no mira qué perfiles sirve el gateway"; }
+o=$(con_gateway '.served_profiles -= ["sdd-p-tienda"]'); echo "$o" | grep -q '^AVISO.*sdd-p-tienda' && ! echo "$o" | grep -q '^AVISO.*ventas' && ok "un encargado con tema que el gateway no sirve: lo avisa (y no habla de rutas ajenas)" || bad "perfil sin servir: $(echo "$o" | grep AVISO)"
+o=$(con_gateway '.served_profiles -= ["sdd-p-tienda"] | .parked_profiles = {"sdd-p-tienda": "state.db ilegible"}'); echo "$o" | grep -q '^AVISO.*sdd-p-tienda.*state.db ilegible' && ok "y el motivo, si Hermes lo da" || bad "aparcado sin motivo: $(echo "$o" | grep AVISO)"
+o=$(con_gateway '.served_profiles = [] | .multiplex_standalone_reason = "duplicate bot credentials"'); echo "$o" | grep -q '^AVISO.*multiplex.*duplicate bot credentials' && ok "el gateway atiende solo a un perfil: lo avisa con el motivo" || bad "sin multiplex: $(echo "$o" | grep AVISO)"
+o=$(con_gateway 'del(.served_profiles)'); echo "$o" | grep -q '^AVISO.*multiplex' && ok "lo mismo si no publica a quién sirve" || bad "sin served_profiles: $(echo "$o" | grep AVISO)"
+o=$(con_gateway '.served_profiles = []' 999999999); echo "$o" | grep -q '^AVISO' && bad "avisa con el gateway parado: $(echo "$o" | grep AVISO)" || ok "gateway parado: no se sabe, sin aviso"
 # SE-6: la versión instalada, frente a la probada. También el mismo número con otro commit (el canal main de Hermes)
 o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*probada' && bad "avisa con la versión probada: $o" || { echo "$o" | grep -q '^ok.*v1\.0\.2' && ok "la versión probada: sin aviso" || bad "no mira la versión"; }
 mkdir -p "$T/f"; echo "Hermes Agent v1.1.0 (2026.12.1) · stable · local 0123456789ab" > "$T/f/version"
