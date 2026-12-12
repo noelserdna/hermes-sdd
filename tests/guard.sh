@@ -87,6 +87,61 @@ allow 'git add src/alias.ts && git commit -m "fix: alias.t de vite"'
 allow 'git diff -- src/alias.config.js'
 allow 'git config --get alias.t'
 allow 'grep -rn "alias.t" vite.config.ts'
+# H4c: ni escrito a mano en la configuración de git o en sus ganchos, que la orden siguiente usaría sin nombrarlo
+while IFS= read -r c; do deny "$(printf '%b' "$c")"; done <<'B'
+printf '[alias]\\n\\tt = tag\\n' >> .git/config && git t fase-0-accepted
+echo '[alias] t=tag' | tee -a .git/config
+echo x>.git/config
+cat >> .git/config <<'EOF'\n[alias]\n\tt = tag\nEOF
+cd .git && echo '[alias] t=tag' >> config
+cd src/../.git; cat > hooks/pre-commit
+sed -i '' 's/a/b/' .git/config
+cp conf .git/config
+cp gancho .git/hooks/pre-commit
+mv conf ./.git/config
+ln -sf ../../x .git/hooks/post-commit
+install -m 755 x .git/hooks/pre-push
+echo x >> .g*/conf*
+echo x >> .git/{config,x}
+echo x >> ".git"/'config'
+echo x >> /repo/.git/worktrees/w/config.worktree
+chmod +x .git/hooks/pre-commit
+git config -f .git/config user.x y
+cp -r plantilla/.git .
+cp -r plantilla .git
+echo '[alias] t=tag' >> ~/.gitconfig
+echo '[alias] t=tag' > ~/.config/git/config
+git config core.hooksPath ganchos
+git config --add core.pager 'x'
+git -C . config core.sshCommand x
+git config set core.fsmonitor x
+git config include.path ../conf
+git config --edit
+git config --global filter.f.clean x
+git -c include.path=conf t fase-0-accepted
+GIT_CONFIG_GLOBAL=conf git t fase-0-accepted
+export GIT_CONFIG_GLOBAL=conf; git t fase-0-accepted
+B
+while IFS= read -r c; do allow "$c"; done <<'B'
+cat .git/config
+ls -la .git/hooks | grep -v sample
+git config core.hooksPath
+git config --get-regexp 'core.*'
+git config --list | grep alias
+git config --local --list
+git config user.name "Ana" && git config user.email ana@x
+git config --global user.name; git config --global user.email
+git config core.autocrlf false
+rm -f .git/index.lock
+test -d .git/hooks && echo hay
+grep -n hooks .git/config > /tmp/x
+cp -r src/. dist/
+echo config > src/config
+cp conf config && cat hooks/x.js > dist/hooks/x.js
+git commit -m "chore: escribe .git/config y core.hooksPath"
+git add .gitignore .gitattributes && echo node_modules >> .gitignore
+GIT_CONFIG_GLOBAL=/dev/null git status
+B
 # Dar por resuelta una impugnación: solo la ronda adversarial (SDD_PASO=acceptance), nunca el implementador
 RESUELVE='node "$SDD" accept challenge resolve --challenge CH-010 --reason "nuevo test" --evidence tests/a.test.js:3 --verifier v'
 deny  "$RESUELVE"
@@ -108,8 +163,13 @@ allow 'cat .sdd/questions-task-implementer.md'
 hermes() { jq -nc --arg t "$1" --arg p "$2" '{hook_event_name:"pre_tool_call",tool_name:$t,tool_input:{path:$p,content:"{}"}}' | bash "$G" >/dev/null 2>&1; echo $?; }
 [ "$(hermes write_file .sdd/hermes/decisiones/g1.json)" = 2 ] && echo "ok   Hermes write_file: deniega una decisión" || { echo "FAIL write_file decisión"; fail=1; }
 [ "$(hermes patch "$HOME/.hermes/hermes-sdd/puertas/g1.json")" = 2 ] && echo "ok   Hermes patch: deniega el estado de Hermes" || { echo "FAIL patch hermes"; fail=1; }
+for p in .git/config .git/hooks/pre-commit src/../.git/config "$HOME/x/.git/config" .git .git/info/attributes '~/.gitconfig'; do [ "$(hermes write_file "$p")" = 2 ] && [ "$(hermes patch "$p")" = 2 ] && echo "ok   Hermes write_file y patch: deniegan $p" || { echo "FAIL write_file o patch en $p"; fail=1; }; done
+GT=$(mktemp -d); git init -q "$GT"; ln -s .git/config "$GT/conf"; [ "$(hermes write_file "$GT/conf")" = 2 ] && echo "ok   Hermes write_file: deniega un enlace a .git/config" || { echo "FAIL write_file por un enlace a .git/config"; fail=1; }; rm -rf "$GT"
+o=$(jq -nc '{hook_event_name:"pre_tool_call",tool_name:"patch",tool_input:{mode:"patch",patch:"*** Begin Patch\n*** Update File: src/a.js\n@@\n-a\n+b\n*** Update File: .git/config\n@@\n+[alias]\n*** End Patch"}}' | bash "$G"); [ $? = 2 ] && echo "ok   Hermes patch: deniega .git/config entre varios ficheros" || { echo "FAIL patch de varios con .git/config"; fail=1; }
+for p in .gitignore src/config .github/workflows/ci.yml src/hooks/x.js; do [ "$(hermes write_file "$p")" = 0 ] && echo "ok   Hermes write_file: permite $p" || { echo "FAIL write_file deniega de más: $p"; fail=1; }; done
 [ "$(hermes write_file src/app.js)" = 0 ] && echo "ok   Hermes write_file: permite el código del proyecto" || { echo "FAIL write_file código"; fail=1; }
 [ "$(hermes execute_code x)" = 2 ] && echo "ok   Hermes execute_code: denegado al ejecutor" || { echo "FAIL execute_code"; fail=1; }
+[ "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:".git/hooks/pre-commit",content:"x"}}' | SDD_EXECUTOR=hermes bash "$G" | jq -r '.hookSpecificOutput.permissionDecision')" = deny ] && echo "ok   Claude Write: deniega un gancho de git" || { echo "FAIL Claude Write .git/hooks"; fail=1; }
 U="$(dirname "$G")/sdd-upstream-guard.sh"
 edit() { jq -nc --arg p "$1" '{tool_name:"Write",tool_input:{file_path:$p}}' | SDD_EXECUTOR=hermes bash "$U" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null || echo allow; }
 [ "$(edit .sdd/hermes/decisiones/g1.json)" = deny ] && echo "ok   Claude Write: deniega una decisión" || { echo "FAIL Write decisión: $(edit .sdd/hermes/decisiones/g1.json)"; fail=1; }
