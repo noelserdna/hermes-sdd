@@ -141,7 +141,8 @@ Los topes de gasto acotan lo que puede gastar.
 
 **Firma del notario.** Con el agente fuera del ordenador, la clave del notario (`~/.ssh/hermes-notario`, o
 `clave_notario` en `sdd.json`) queda fuera de su alcance. Los tags de aceptación y las actas salen firmados, y
-`verificar.sh <repo>` comprueba cada uno: `OK`, `SIN FIRMA` o `FIRMA MALA`.
+`verificar.sh <repo>` comprueba cada uno: `OK`, `SIN FIRMA` o `FIRMA MALA` (esta sale con 1). Con `--estricto`, un tag
+o un acta sin firma también sale con 1.
 
 ### Pendiente: dónde guardar las claves
 
