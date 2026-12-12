@@ -9,9 +9,9 @@ su prueba) montado como **arnés** para [Hermes Agent](https://github.com/NousRe
 
 > **Artículo 13.** El ejecutor nunca firma; el notario nunca decide; el orquestador nunca interpreta.
 
-Probado de punta a punta con Hermes v0.21.6 y Claude Code 2.1: una CLI de tareas (10 requisitos, 4 FASEs) pasó de los
-requisitos a la entrega con 10 decisiones tomadas con botones de Telegram. Coste real: unos 25 $ del ejecutor (46 min
-de Claude) y céntimos de Hermes.
+Probado de punta a punta con Claude Code 2.1 (la primera vez sobre Hermes v0.21.6; hoy corre sobre la v1.0.2): una CLI
+de tareas (10 requisitos, 4 FASEs) pasó de los requisitos a la entrega con 10 decisiones tomadas con botones de
+Telegram. Coste real: unos 25 $ del ejecutor (46 min de Claude) y céntimos de Hermes.
 
 ---
 
@@ -77,7 +77,7 @@ El recorrido de un proyecto (🚪 = puerta, donde decides tú):
 
 | | Para qué |
 |---|---|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent) ≥ 0.21.6, con el gateway y Telegram configurados | orquesta y te trae las puertas |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) ≥ 1.0 (probado con la v1.0.2), con el gateway y Telegram configurados | orquesta y te trae las puertas |
 | [Claude Code](https://claude.com/claude-code) | el ejecutor de las etapas pesadas |
 | Node 22 (mínimo 18; Playwright, que hace las capturas de las demos, necesita 20 o más) | la CLI del método y los tests |
 | `git`, `jq`, `rsync`, `python3`, `perl`, `openssl` | los scripts del arnés |

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# ¿Sigue el Hermes instalado ofreciendo lo que el plugin usa sin ser API pública? Hermes publica a menudo (de 0.21.6 a
-# 0.23.1 en un mes) y estas piezas pueden cambiar sin aviso: al actualizar, esto lo dice antes de que falle una puerta.
-# Lo corren instalar.sh (aviso, en cada instalación) y la batería (tests/hermes-interno.sh). Sale 1 si algo falta; sin Hermes, 0 («no se
-# sabe»). Las líneas AVISO son cosas que mirar y no cambian la salida.
+# ¿Sigue el Hermes instalado ofreciendo lo que el plugin usa sin ser API pública? Hermes publica a menudo (este
+# arnés empezó con la 0.21.6 y va por la 1.0.2) y estas piezas pueden cambiar sin aviso: al actualizar, esto lo dice antes
+# de que falle una puerta. Lo corren instalar.sh (en cada instalación) y la batería (tests/hermes-interno.sh). Sale 1 si
+# algo falta; sin Hermes, 0 («no se sabe»). Las líneas AVISO son cosas que mirar y no cambian la salida.
 #
 #   lib/comprobar-hermes.sh [--plugin <dir>]
 #   lib/comprobar-hermes.sh --probada      versión y commit de Hermes con los que se ha probado el arnés (el CI instala esa)
 set -uo pipefail
-# La versión probada: la que corre el arnés en producción (hermes-win, v0.23.3 ya el 27-nov; antes, v0.23.1 en el Mac) y con
+# La versión probada: la que corre el arnés en producción (hermes-win, v1.0.2 desde el 11-dic) y con
 # la que pasó la batería. Al subirla, que sea tras una batería en verde con la nueva (el CI la instala por este commit,
 # no por el tag, que podría moverse) y con tests/fixtures/banco/produccion/hermes-win.txt al día (tests/hermes-interno.sh).
 HERMES_PROBADA=v1.0.2

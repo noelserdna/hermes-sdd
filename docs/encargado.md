@@ -171,7 +171,7 @@ Cierre propuesto, por capas:
 - Arreglo de paso: `_avisar_fallos` lee `latest_summary`, que el kanban no devuelve; debe leer
   `last_failure_error`/`result` (hoy el motivo del fallo seguramente llega vacío).
 
-## Cómo se construye sobre Hermes (verificado en v0.23.1)
+## Cómo se construye sobre Hermes (verificado en v0.23.1; corre en v1.0.2)
 - **Perfil por proyecto** `sdd-p-<proyecto>` creado con `--no-skills` por `nuevo.sh` (un directorio; memoria y
   sesiones aisladas; `multiplex_profiles` ya activo). SOUL.md con la carta del proyecto; `workdir` en el repo para
   cargar su `AGENTS.md`; skills solo las necesarias por `skills.external_dirs` (no hay «modo lectura» de skills: lo

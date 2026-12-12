@@ -1,6 +1,6 @@
 # Borradores de issues para Hermes Agent
 
-Propuestas que nacen de construir este arnés sobre Hermes v0.21.6 (kanban, plugins, gateway y panel). Son
+Propuestas que nacen de construir este arnés sobre Hermes (desde la v0.21.6; hoy, la v1.0.2): kanban, plugins, gateway y panel. Son
 **borradores sin enviar**: cada uno dice qué hacemos hoy para sortearlo y qué haría falta.
 
 ## 1. Tarjetas que solo puede cerrar una persona (`kind: gate`)
