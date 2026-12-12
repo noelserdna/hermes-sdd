@@ -245,6 +245,13 @@ case "$CMD" in
       connections kanban >/dev/null 2>&1 || true
     hermes -p "$P" tools enable terminal file clarify skills memory session_search vision >/dev/null 2>&1 || true
     blindar "$P"
+    # La foto del proyecto en su prompt: un plugin en SU perfil (Hermes no le carga los del perfil por defecto)
+    mkdir -p "$PD/plugins/$PLUGIN_ENCARGADO"
+    for f in plugin.yaml __init__.py; do sed "s|{{ARNES}}|$ARNES|g" "$ROOT/encargado/plugin/$f" | fichero "$PD/plugins/$PLUGIN_ENCARGADO/$f"; done
+    if ! hermes -p "$P" config get plugins.enabled --json 2>/dev/null | tail -1 | jq -e --arg n "$PLUGIN_ENCARGADO" 'index($n)' >/dev/null 2>&1; then
+      hermes -p "$P" plugins enable "$PLUGIN_ENCARGADO" < /dev/null >/dev/null 2>&1 ||
+        echo "  AVISO: el encargado no verá la foto de su proyecto al abrir sesión: hermes -p $P plugins enable $PLUGIN_ENCARGADO"
+    fi
     poner "$P" terminal.cwd "$REPO"; poner "$P" agent.clarify_timeout 0
     poner "$P" curator.enabled false; poner "$P" skills.write_approval true
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"

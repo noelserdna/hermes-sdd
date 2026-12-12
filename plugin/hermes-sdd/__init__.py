@@ -89,17 +89,3 @@ def register(ctx):
         log.exception("hermes-sdd: no se pudieron activar los temas pendientes")
     for nombre, fn, descripcion, args in P.ORDENES:   # comandos.py
         ctx.register_command(nombre, fn, description=descripcion, **({"args_hint": args} if args else {}))
-
-    # El encargado de cada proyecto (perfil sdd-p-<proyecto>, encargado.sh): al abrir una sesión encuentra en su prompt
-    # la foto de su proyecto y lo que pasó desde su última sesión (Hermes congela la sección por sesión)
-    def _foto_encargado(info) -> str:
-        perfil = str((info or {}).get("profile_name") or "")
-        if not perfil.startswith("sdd-p-"):
-            return ""
-        try:
-            return PR.foto_encargado(perfil)
-        except Exception as e:   # nunca romper el prompt del perfil por un fallo de la foto
-            log.warning("hermes-sdd: foto del encargado %s: %s", perfil, e)
-            return ""
-    if hasattr(ctx, "register_system_prompt_section"):
-        ctx.register_system_prompt_section("hermes-sdd.encargado", _foto_encargado, max_chars=4000)

@@ -1,0 +1,6 @@
+name: hermes-sdd-encargado
+version: 0.1.0
+description: "La foto del proyecto en el prompt del encargado (perfil sdd-p-<proyecto>). Lo instala encargado.sh crear en ese perfil."
+author: "Andres Leon"
+provides_hooks: []
+requires_hermes: ">=1.0"

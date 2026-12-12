@@ -189,8 +189,9 @@ Cierre propuesto, por capas:
 1. **Encargado que lee y conversa** — ✅ hecha (11/11/2026): `encargado.sh crear <repo>` (o 🧭 en el panel) crea el
    perfil `sdd-p-<proyecto>` (SOUL con su carta, Sonnet, `terminal.cwd` en el repo, sin web, kanban, código suelto,
    delegación ni cron) y el wiki del proyecto (`<repo>/wiki`, llm-wiki, repositorio git propio ignorado por el del
-   proyecto: sus commits no mueven el HEAD de las puertas; las etapas no pueden escribir en él). El plugin le pone en
-   el prompt la foto del proyecto y lo que pasó desde su última sesión (`hsdd_proyectos.py foto-encargado`).
+   proyecto: sus commits no mueven el HEAD de las puertas; las etapas no pueden escribir en él). Un
+   plugin pequeño en su propio perfil (`encargado/plugin`, `hermes-sdd-encargado`: Hermes no carga en un perfil los plugins
+   de otro) le pone en el prompt la foto del proyecto y lo que pasó desde su última sesión (`hsdd_proyectos.py foto-encargado`).
    `encargado/guardia.py` (hook fail-closed, aprobado en el perfil): terminal solo con una lista blanca de lectura,
    ficheros solo en `wiki/`, sin `execute_code`. Chat: 💬 en el panel (`/chat?profile=sdd-p-X`) o
    `hermes -p sdd-p-X chat`, o el tema «🧭 proyecto» del chat con el bot (una ruta de `gateway.profile_routes` por

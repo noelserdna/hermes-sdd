@@ -7,13 +7,15 @@
 # Los plugins que pueden estar activos. Los tres vienen con Hermes 1.0.2 y no añaden herramientas ni hooks: un
 # proveedor de modelos (google: hace falta si el modelo es Gemini) y dos mensajerías que sin sus claves no hacen nada.
 PLUGINS_PERFIL="google qqbot weixin"
+PLUGIN_ENCARGADO="hermes-sdd-encargado"   # solo en los sdd-p-*: la foto del proyecto en su prompt (encargado/plugin)
 # Los toolsets que ponen los plugins: fuera aunque un plugin vuelva a activarse (Hermes los resta al final). Nunca
 # «kanban»: en la estación dejaría al worker sin kanban_complete ni kanban_block.
 TOOLSETS_PLUGIN="mobile_device a2a"
 
 plugins_de_mas() {  # plugins_de_mas <perfil>: los activos que no están en la lista, uno por línea
-  local activos; activos=$(hermes -p "$1" config get plugins.enabled --json 2>/dev/null | tail -1 || true)
-  jq -r --arg l "$PLUGINS_PERFIL" 'if type == "array" then .[] | select(. as $x | $l | split(" ") | index($x) | not) else empty end' <<< "$activos" 2>/dev/null || true
+  local activos lista=$PLUGINS_PERFIL; case "$1" in sdd-p-*) lista="$lista $PLUGIN_ENCARGADO" ;; esac
+  activos=$(hermes -p "$1" config get plugins.enabled --json 2>/dev/null | tail -1 || true)
+  jq -r --arg l "$lista" 'if type == "array" then .[] | select(. as $x | $l | split(" ") | index($x) | not) else empty end' <<< "$activos" 2>/dev/null || true
 }
 
 herramientas_de() {  # herramientas_de <perfil>: los toolsets activos en la plataforma cli (la de los workers), uno por línea
