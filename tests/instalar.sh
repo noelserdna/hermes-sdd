@@ -77,6 +77,18 @@ for p in sdd-estacion sdd-ejecutor; do
 echo "$o2" | grep -q "Ajustes cambiados: 0" && ok "y repetir no escribe nada" || bad "repetir: $(echo "$o2" | grep Ajustes)"
 grep -hE "^[^#]*(DENY=|approvals\.deny)" "$ROOT/instalar.sh" "$ROOT/encargado.sh" | grep -q '\*git push\*' && bad "instalar.sh o encargado.sh llevan su propia lista" || ok "ni instalar.sh ni encargado.sh llevan su propia lista"
 
+# 2b3. SE-4: la guardia de la estación, puesta y aprobada (Hermes salta, sin decir nada, un hook que no está aprobado)
+E="$HOME/.hermes/profiles/sdd-estacion"
+c=$(jq -r '.perfiles["sdd-estacion"].hooks.pre_tool_call[0] // {} | select(.fail_closed == true and (.matcher | test("terminal"))) | .command' "$T/conf.json")
+[ -n "$c" ] && grep -q guardia-estacion.py <<< "$c" && jq -e --arg c "$c" 'any(.approvals[]; .event == "pre_tool_call" and .command == $c)' "$E/shell-hooks-allowlist.json" >/dev/null 2>&1 \
+  && ok "la estación lleva su guardia, cerrada si falla y aprobada" || bad "guardia de la estación: «$c» $(cat "$E/shell-hooks-allowlist.json" 2>/dev/null)"
+pasa() { jq -nc --arg c "$1" '{tool_name:"terminal", tool_input:{command:$c}}' | bash -c "$c" >/dev/null 2>&1; echo $?; }
+[ -n "$c" ] && [ "$(pasa "bash $H/actual/etapa.sh /r ruta")" = 0 ] && [ "$(pasa "bash $ROOT/etapa.sh /r ruta")" = 0 ] && [ "$(pasa "cat $H/sdd.json")" = 2 ] \
+  && ok "tal como queda puesta: deja pasar su etapa (instalada o del repo) y nada más" || bad "la guardia puesta no hace lo suyo"
+rm -f "$E/shell-hooks-allowlist.json"; o=$(bash "$ROOT/lib/comprobar-hermes.sh")
+echo "$o" | grep -q "^AVISO.*sdd-estacion.*guardia" && ok "comprobar-hermes avisa si la guardia no está aprobada" || bad "guardia sin aprobar, sin aviso"
+bash "$ROOT/instalar.sh" >/dev/null 2>&1; bash "$ROOT/lib/comprobar-hermes.sh" | grep -q "^AVISO.*guardia" && bad "reinstalar no repone la guardia" || ok "y reinstalar la repone"
+
 # 2c. SE-6: tras un «hermes update» el arnés no cambia, pero lo que usa de Hermes puede haber cambiado: se comprueba en
 #     cada instalación, y se dice si la versión no es la probada
 o=$(bash "$ROOT/instalar.sh" 2>&1)
