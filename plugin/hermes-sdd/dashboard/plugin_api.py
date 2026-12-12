@@ -13,6 +13,7 @@ import json
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -30,6 +31,10 @@ PR = C.hermano("hsdd_proyectos", _PLUGIN)
 TX = C.hermano("hsdd_textos", _PLUGIN)
 
 router = APIRouter()
+# Estas rutas corren en el loop del gateway, el mismo de las puertas, la firma, Jev y los avisos: lo que lanza procesos o
+# lee ficheros grandes va a un hilo (run_in_threadpool). Las altas de encargado, de una en una: encargado.sh reescribe
+# encargados.json entero.
+_ALTA = threading.Lock()
 CAMPOS = ("id", "tipo", "fase", "tablero", "titulo", "texto", "opciones", "preguntas", "estado", "creada", "sha",
           "firmar_en", "ver_at", "adopcion", "unica")
 
@@ -149,8 +154,12 @@ async def evidencia(gid: str, nombre: str, request: Request):
 async def evidencia64(gid: str, nombre: str, request: Request):
     """La evidencia como data URL (Hermes Desktop: ctx.rest devuelve JSON). Un vídeo grande no se manda: va la ruta,
     y la app lo abre en el Finder."""
-    import base64, mimetypes
     _actor(request)
+    return await run_in_threadpool(_evidencia64, gid, nombre)
+
+
+def _evidencia64(gid: str, nombre: str) -> dict:
+    import base64, mimetypes
     ruta = _accion(lambda: N.fichero_evidencia(_puerta(gid), nombre))
     mime = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
     if ruta.stat().st_size > 25 * 1024 * 1024:
@@ -170,17 +179,24 @@ async def encargado(request: Request):
     """Crea (o pone al día) el encargado de un proyecto: perfil sdd-p-<proyecto> y su wiki (encargado.sh crear)."""
     _actor(request)
     body = await request.json()
-    tablero = str(body.get("tablero") or "")
+    return await run_in_threadpool(_crear_encargado, str(body.get("tablero") or ""))
+
+
+def _tableros() -> list:
     try:
-        boards = json.loads(subprocess.run(["hermes", "kanban", "boards", "list", "--json"], capture_output=True,
-                                           text=True, timeout=30).stdout or "[]")
+        return json.loads(subprocess.run(["hermes", "kanban", "boards", "list", "--json"], capture_output=True,
+                                         text=True, timeout=30).stdout or "[]")
     except Exception:
-        boards = []
-    repo = next((b.get("default_workdir") for b in boards if b.get("slug") == tablero), None)
+        return []
+
+
+def _crear_encargado(tablero: str) -> dict:
+    repo = next((b.get("default_workdir") for b in _tableros() if b.get("slug") == tablero), None)
     if not repo:
         raise HTTPException(404, f"no conozco el proyecto {tablero}")
     raiz = Path((N.leer(N.HOME / "instalacion.json", {}) or {}).get("root") or "")
-    r = subprocess.run(["bash", str(raiz / "encargado.sh"), "crear", repo], capture_output=True, text=True, timeout=300)
+    with _ALTA:
+        r = subprocess.run(["bash", str(raiz / "encargado.sh"), "crear", repo], capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         raise HTTPException(500, (r.stderr or r.stdout).strip()[-400:] or "encargado.sh falló")
     return {"salida": r.stdout.strip()}
@@ -237,13 +253,12 @@ async def nuevo(request: Request):
 async def proyectos(request: Request):
     """Proyectos del arnés con sus hitos (tags) y su estado de pausa; el detalle de tarjetas está en la pestaña Kanban."""
     _actor(request)
-    try:
-        boards = json.loads(subprocess.run(["hermes", "kanban", "boards", "list", "--json"], capture_output=True,
-                                           text=True, timeout=30).stdout or "[]")
-    except Exception:
-        boards = []
+    return await run_in_threadpool(_proyectos)
+
+
+def _proyectos() -> dict:
     res = []
-    for b in boards:
+    for b in _tableros():
         wd = b.get("default_workdir") or ""
         if not wd or not (Path(wd) / ".sdd" / "hermes").is_dir():
             continue
