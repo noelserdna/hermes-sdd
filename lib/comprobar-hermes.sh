@@ -52,6 +52,15 @@ else echo "AVISO hermes-sdd no está activo en el perfil por defecto: sin él no
 for p in $(hermes profile list 2>/dev/null | grep -oE '(^|[ ◆])sdd-(estacion|ejecutor|p-[a-z0-9-]+)' | tr -d ' ◆' | sort -u); do
   x=$(plugins_de_mas "$p" | paste -sd' ' -)
   if [ -n "$x" ]; then echo "AVISO el perfil $p tiene plugins fuera de la lista del arnés: $x (los quita bash instalar.sh)"; else echo "ok    perfil $p: sin plugins de más"; fi
+  # La frontera del notario, orden a orden (SE-3). Un 2 («pediría aprobación») no vale: el ejecutor corre con `hermes -z`,
+  # que lo aprueba todo solo. Sin respuesta (-), no se sabe: también se dice
+  f=$(fronteras "$p" "$(cd "$(dirname "$0")/.." && pwd)"); x=$(awk -F'\t' '$1 != $2' <<< "$f")
+  if [ -z "$x" ]; then echo "ok    perfil $p: no puede firmar, publicar ni leer las claves ($(grep -c '^3' <<< "$f") órdenes) y sí hacer su trabajo"
+  else while IFS=$'\t' read -r e r o; do
+    if [ "$r" = - ]; then echo "AVISO el perfil $p: «hermes approvals test» no responde a: $o"
+    elif [ "$e" = 3 ]; then echo "AVISO el perfil $p deja pasar una orden prohibida ($r, no 3): $o (bash instalar.sh repone sus reglas)"
+    else echo "AVISO el perfil $p no puede ejecutar su orden ($r, no 0): $o (mira approvals.deny y hermes -p $p config check)"; fi
+  done <<< "$x"; fi
   [ "$p" = sdd-estacion ] || continue
   h=$(herramientas_de "$p" | sort | paste -sd' ' -)
   case "$h" in

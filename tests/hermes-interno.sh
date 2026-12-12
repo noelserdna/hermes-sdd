@@ -36,7 +36,7 @@ o=$(con_perfiles .)
 echo "$o" | grep -q '^AVISO.*sdd-estacion.*mobile_device' && echo "$o" | grep -q '^AVISO.*sdd-estacion.*hermes-mobile-app-connector' \
   && ok "la estación con herramientas o plugins de más: lo avisa" || bad "estación con mobile_device: $(echo "$o" | grep AVISO)"
 o=$(con_perfiles '.perfiles["sdd-estacion"] = {plugins: {enabled: ["google"]}, agent: {disabled_toolsets: ["mobile_device", "a2a", "todo"]}}')
-echo "$o" | grep -q '^AVISO.*sdd-estacion' && bad "avisa de una estación blindada: $o" || { echo "$o" | grep -q '^ok.*sdd-estacion' && ok "la estación blindada (solo terminal): sin aviso" || bad "no mira la estación: $o"; }
+echo "$o" | grep -q '^AVISO.*sdd-estacion.*\(plugins\|terminal\)' && bad "avisa de una estación blindada: $o" || { echo "$o" | grep -q '^ok.*sdd-estacion' && ok "la estación blindada (solo terminal): sin aviso" || bad "no mira la estación: $o"; }
 # PL-4: un interruptor de Hermes Desktop apaga el plugin entero (pestaña y mitad agente) en el perfil seleccionado. Si es
 # el perfil por defecto, se quedan sin correr las puertas, la firma y Jev
 o=$(con_perfiles '.global = {plugins: {enabled: ["google"], disabled: ["hermes-sdd"]}} | .perfiles = {}')
