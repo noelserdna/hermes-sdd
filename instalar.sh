@@ -11,7 +11,8 @@
 # 4. Perfiles sdd-estacion y sdd-ejecutor LIMPIOS: sin clonar tus tokens, solo la clave del modelo, permisos mínimos y
 #    plazos largos (una etapa dura 10-30 min). Se crean si no existen y NUNCA se borran: cada ajuste se escribe solo si
 #    cambia (cada «config set» hace que Hermes reescanee el perfil; borrar y recrear el perfil perdía al worker en
-#    marcha: «Kanban execution unknown», 11/11/2026 y otra vez en la prueba siguiente).
+#    marcha: «Kanban execution unknown», 11/11/2026 y otra vez en la prueba siguiente). En cada instalación se les
+#    quitan los plugins que Hermes mete en todos los perfiles (lib/perfiles.sh).
 # Del kanban global solo fija kanban.max_in_progress = 1 si no tiene valor (una etapa a la vez en toda la máquina: en
 # macOS Hermes no pone tope; uno puesto a mano se respeta) y comprueba que kanban.auto_decompose está desactivado.
 #
@@ -165,7 +166,7 @@ fi
 hermes plugins enable hermes-sdd >/dev/null 2>&1 || echo "  AVISO: activa el plugin con: hermes plugins enable hermes-sdd"
 
 # ── Ajustes: solo se escriben si cambian (poner y fichero, de lib/comun.sh, que suman en CAMBIOS) ─────────────────────
-ROOT="$DEST"; . "$DEST/lib/comun.sh"
+ROOT="$DEST"; . "$DEST/lib/comun.sh"; . "$DEST/lib/perfiles.sh"
 CAMBIOS=0
 crear_perfil() {  # crear_perfil <nombre> <descripción>: lo crea si no existe (nunca se borra); 0 si es nuevo
   if hermes profile list 2>/dev/null | grep -qw "$1"; then return 1; fi
@@ -189,6 +190,7 @@ if $NUEVO_P; then   # herramientas: al crearlo (desactivarlas otra vez reescribe
   hermes -p "$P" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search file skills >/dev/null 2>&1 || true
 fi
+blindar "$P" todo   # la estación: la terminal y el kanban de su tarjeta, nada más
 poner "$P" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$P" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$P" auxiliary.background_review.enabled false; poner "$P" curator.enabled false; poner "$P" memory.memory_enabled false
 poner "$P" approvals.deny "$DENY"
@@ -205,6 +207,7 @@ if $NUEVO_E; then
   hermes -p "$E" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search kanban >/dev/null 2>&1 || true
 fi
+blindar "$E"
 poner "$E" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$E" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$E" auxiliary.background_review.enabled false; poner "$E" curator.enabled false; poner "$E" memory.memory_enabled false
 # Presupuesto de tiempo del agente (EJ-4): Hermes le avisa al 80 % de que cierre y no deja que una llamada colgada se

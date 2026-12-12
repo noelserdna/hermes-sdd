@@ -2,7 +2,7 @@
 # ¿Sigue el Hermes instalado ofreciendo lo que el plugin usa sin ser API pública? Hermes publica a menudo (de 0.21.6 a
 # 0.23.1 en un mes) y estas piezas pueden cambiar sin aviso: al actualizar, esto lo dice antes de que falle una puerta.
 # Lo corren instalar.sh (aviso) y la batería (tests/hermes-interno.sh). Sale 1 si algo falta; sin Hermes, 0 («no se
-# sabe»).
+# sabe»). Las líneas AVISO son cosas que mirar y no cambian la salida.
 #
 #   lib/comprobar-hermes.sh [--plugin <dir>]
 #   lib/comprobar-hermes.sh --probada      versión y commit de Hermes con los que se ha probado el arnés (el CI instala esa)
@@ -35,4 +35,17 @@ if [ -d "$SRC" ]; then
   chk "observability.shared_metrics_process._STATE (¿corre en el gateway?)" \
     "grep -q '^_STATE' '$SRC/hermes_cli/observability/shared_metrics_process.py'"
 fi
+# 4. Los perfiles de trabajo (si existen): sin plugins fuera de la lista del arnés, y la estación solo con la terminal.
+#    El kanban lo añade Hermes al worker en cada tarjeta: «tools list» lo da por apagado, y encendido también vale
+. "$(dirname "$0")/perfiles.sh"
+for p in $(hermes profile list 2>/dev/null | grep -oE '(^|[ ◆])sdd-(estacion|ejecutor|p-[a-z0-9-]+)' | tr -d ' ◆' | sort -u); do
+  x=$(plugins_de_mas "$p" | paste -sd' ' -)
+  if [ -n "$x" ]; then echo "AVISO el perfil $p tiene plugins fuera de la lista del arnés: $x (los quita bash instalar.sh)"; else echo "ok    perfil $p: sin plugins de más"; fi
+  [ "$p" = sdd-estacion ] || continue
+  h=$(herramientas_de "$p" | sort | paste -sd' ' -)
+  case "$h" in
+    terminal|"kanban terminal") echo "ok    perfil $p: solo la terminal y el kanban" ;;
+    *) echo "AVISO el perfil $p debería tener solo terminal y kanban, y tiene: ${h:-nada} (quita lo de un plugin bash instalar.sh; lo demás, hermes -p $p tools disable <nombre>)" ;;
+  esac
+done
 exit $mal

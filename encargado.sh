@@ -22,6 +22,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 . "$ROOT/lib/comun.sh"   # slug, poner y fichero
+. "$ROOT/lib/perfiles.sh"   # blindar
 HH="$HOME/.hermes"; HOME_SDD="${HERMES_SDD_HOME:-$HH/hermes-sdd}"
 CMD=${1:-}; [ -n "${2:-}" ] || { sed -n '2,20p' "$0" >&2; exit 2; }
 REPO=$(cd "$2" && pwd)
@@ -214,6 +215,7 @@ case "$CMD" in
     hermes -p "$P" tools disable web browser image_gen tts computer_use cronjob delegation code_execution \
       connections kanban >/dev/null 2>&1 || true
     hermes -p "$P" tools enable terminal file clarify skills memory session_search vision >/dev/null 2>&1 || true
+    blindar "$P"
     poner "$P" terminal.cwd "$REPO"; poner "$P" agent.clarify_timeout 0
     poner "$P" curator.enabled false; poner "$P" skills.write_approval true
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
