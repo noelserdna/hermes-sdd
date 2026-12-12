@@ -211,6 +211,7 @@ class _Terminal:
     def __init__(self, mapa: _Mapa, dirs: list, quiza: list, subidas: list):
         """dirs: donde está; quiza: donde podría haberla dejado una orden anterior; subidas: lo mismo, solo para «../…»"""
         self.mapa, self.dirs, self.quiza, self.subidas, self.pila = mapa, dirs, quiza, subidas, []
+        self.seguro = not quiza   # si de verdad está en dirs: lo dice el evento, o un «cd» con la ruta entera
 
     def mirar(self, texto: str, nivel: int = 0) -> str:
         """La palabra que lee un secreto, o ""."""
@@ -223,12 +224,12 @@ class _Terminal:
         sust = []   # si cada nivel abierto es una sustitución
         for que, pal, red in todas:
             if que == "abre":
-                self.pila.append((self.dirs, self.quiza, self.subidas))
+                self.pila.append((self.dirs, self.quiza, self.subidas, self.seguro))
                 sust.append(pal == ["$"])
                 continue
             if que == "cierra":
                 if self.pila:
-                    self.dirs, self.quiza, self.subidas = self.pila.pop()
+                    self.dirs, self.quiza, self.subidas, self.seguro = self.pila.pop()
                     sust.pop()
                 continue
             m = self._segmento([x for p in pal for x in orden.llaves(p)], [d for _, d in red], tubo or any(sust), nivel)
@@ -281,9 +282,9 @@ class _Terminal:
         if cmd in ("cd", "pushd"):
             a = next((x for x, l in zip(args, limpios) if not l.startswith("-") or l == "-"), "~")
             if orden.DESCONOCIDO in a or a == "-":
-                self.dirs, self.quiza, self.subidas = [], self.mapa.quiza, self.mapa.subidas
+                self.dirs, self.quiza, self.subidas, self.seguro = [], self.mapa.quiza, self.mapa.subidas, False
             elif a.startswith(("/", "~")):
-                self.dirs, self.quiza, self.subidas = list(dict.fromkeys(self.rutas(a))), [], []
+                self.dirs, self.quiza, self.subidas, self.seguro = list(dict.fromkeys(self.rutas(a))), [], [], True
             else:
                 def sigue(ds):
                     return list(dict.fromkeys(r for d in ds for r in self.mapa.expandir(d, a)))
@@ -338,7 +339,7 @@ def terminal_prohibida(evento: dict, estado: str, repos: list) -> str:
     suelta = hermes and not pedida
     t = _Terminal(mapa, dirs, mapa.quiza if suelta else [], mapa.subidas if suelta else [])
     m = t.mirar(texto)
-    if not m and hermes and any(mapa.clase(d) for d in t.dirs):
+    if not m and hermes and t.seguro and any(mapa.clase(d) for d in t.dirs):   # (un «cd ../..» puede salir de una subcarpeta del repo)
         m = "la terminal se queda en " + t.dirs[0]
     return m
 

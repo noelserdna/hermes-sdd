@@ -181,6 +181,7 @@ sed -E 's/[a-z]*/x/g; s#/##' docs/caja-token.md
 node -e 'const r=/[~*]/.test("/"); console.log(r)'
 node ~/.hermes/hermes-sdd/actual/metodo/scripts/sdd.mjs lint --quotes
 cp -r src /tmp
+cd ../.. && ls
 mkdir -p public/img && cd public/img && echo x > a.svg && cd ../.. && ls
 echo "{a,b}" > docs/x.md
 [ -f src/x ] && echo src/* || true
