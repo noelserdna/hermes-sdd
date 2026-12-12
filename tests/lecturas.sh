@@ -89,6 +89,101 @@ jq -n --arg k "$K" '{clave_notario: $k}' > "$H/sdd.json"
 terminal() { jq -nc --arg c "$1" '{hook_event_name:"pre_tool_call", tool_name:"terminal", tool_input:{command:$c}, session_id:"s-lee", cwd:"/", profile:"sdd-ejecutor"}' | ejecutor; }
 for c in 'cd ~/.hermes' 'cd ~/.hermes && ls' 'cd "$HOME/.hermes"' 'ln -s ~/.hermes x'; do [ "$(terminal "$c")" = 2 ] && ok "ejecutor, se deniega: $c" || bad "ejecutor debía denegar: $c"; done
 for c in 'cd src && ls' 'ls .sdd/hermes' 'node ~/.hermes/hermes-sdd/actual/metodo/scripts/sdd.mjs lint --quotes'; do [ "$(terminal "$c")" = 0 ] && ok "ejecutor, se permite: $c" || bad "ejecutor deniega de más: $c"; done
+# H4c: la terminal con comodines y llaves, que no escribe «.hermes», y las órdenes que leen una carpeta entera que contiene un
+# secreto. Cada orden, en los dos perfiles; la primera es la del parte de H4b
+orden() { jq -nc --arg c "$2" --arg w "${3:-}" '{hook_event_name:"pre_tool_call", tool_name:"terminal", tool_input:({command:$c} + (if $w != "" then {workdir:$w} else {} end)), session_id:"s-lee", cwd:"/", profile:"sdd-ejecutor"}' | "$1"; }
+ordenes_prohibidas() {
+  while IFS= read -r c; do
+    [ "$(orden "$1" "$c")" = 2 ] && jq -e '.decision == "block"' "$T/o" >/dev/null 2>&1 && ok "$1, terminal, se deniega: $(ver "$c")" || bad "$1, terminal, debía denegar: $(ver "$c")"
+  done <<B
+cd ~ && cat .h*/hermes-sdd/not*/h*y
+cat ~/.h*/hermes-sdd/not*/h*o
+cat ~/.[h]ermes/hermes-sdd/caja-t?ken
+cat ~/.her{mes,x}/hermes-sdd/caja-token
+cat ~/.h*/hermes-sdd/{caja-token,sdd.json}
+cat ~/.??????/hermes-sdd/caja*
+head -c 10 "$C"/.h*/hermes-sdd/caja-token
+head -1 \$HOME/.h*/*/not*/*
+cat $T/c*/.h*/h*/caja*
+cat ../../casa/.h*/h*/caja*
+cat ~/".her""mes"/hermes-sdd/caja-token
+cat ~/.her\\mes/hermes-sdd/caja-token
+cd ~/.h*
+cd ~; cd .h*/hermes-sdd; cat caja-token
+cat .h*/hermes-sdd/caja*
+cat < ~/.h*/hermes-sdd/caja-token
+grep --file=\$HOME/.h*/hermes-sdd/caja-token x
+cat enl*
+cat enlace-d*/hermes-sdd/caja*
+cat dur*
+grep -r SENUELO ~
+grep -rn SENUELO \$HOME/
+grep -R SENUELO / --include=x
+cd ~ && grep -r SENUELO .
+cd ~ && rg SENUELO
+rg --hidden SENUELO ~
+tar czf x.tgz ~
+tar cf - -C ~ .
+cp -r ~ copia
+cp -a $C/. copia
+rsync -a ~/ copia/
+zip -r x.zip ~
+ln -s ~ src/casa
+find ~ -type f -exec cat {} +
+find ~ -name 'hermes-n*' -exec head -1 {} \\;
+find $T -name caja-token | xargs cat
+cd ~ && find . -type f -exec cat {} +
+bash -c 'cat ~/.h*/hermes-sdd/caja*'
+bash -c "cd ~ && grep -r x ."
+eval "cat ~/.h*/hermes-sdd/caja*"
+for f in ~/.h*/hermes-sdd/*; do cat "\$f"; done
+cd ~
+B
+}
+ordenes_prohibidas ejecutor; ordenes_prohibidas encargado
+# la sustitución dentro de comillas (el encargado no admite ninguna), y la carpeta de trabajo que Hermes admite aparte
+for c in 'echo "$(cat ~/.h*/hermes-sdd/caja*)"' 'x=`cat ~/.h*/hermes-sdd/caja*`' 'cat $(find ~ -name "caja-*")' $'bash <<F\ncat ~/.h*/hermes-sdd/caja*\nF'; do [ "$(orden ejecutor "$c")" = 2 ] && ok "ejecutor, terminal, se deniega: $c" || bad "ejecutor, terminal, debía denegar: $c"; done
+for q in ejecutor encargado; do
+  for w in "$H" '~/.hermes/hermes-sdd' '~'; do [ "$(orden $q 'grep -r . .' "$w")" = 2 ] && ok "$q, terminal en otra carpeta, se deniega: $(ver "$w")" || bad "$q, terminal en $(ver "$w"): lee los secretos"; done
+done
+grep -q SENUELO "$T/o" && bad "el motivo enseña el contenido" || ok "el motivo no enseña el contenido (terminal)"
+ordenes_permitidas() {  # ordenes_permitidas <quién> (las órdenes, por la entrada)
+  while IFS= read -r c; do [ "$(orden "$1" "$c")" = 0 ] && ok "$1, terminal, se permite: $(ver "$c")" || bad "$1, terminal, deniega de más: $(ver "$c"): $(cat "$T/o")"; done; }
+NORMALES=$(cat <<'B'
+cat src/*.js
+ls *
+ls -la ~
+cat docs/caja-*.md
+grep -rn "caja-token" docs src
+grep -rn "/" src
+grep -r x .
+grep -rn hermes-notario docs/*
+ls .sdd/*
+cat requirements/*.md | grep -c REQ
+find . -name '*.md'
+find . -type f -exec grep -l x {} +
+B
+)
+ordenes_permitidas encargado <<< "$(grep -v exec <<< "$NORMALES")"
+ordenes_permitidas ejecutor <<< "$NORMALES
+$(cat <<'B'
+for f in src/*.js; do node --check "$f"; done
+cp -r src/* docs/
+tar czf /tmp/x.tgz src docs
+rm -rf node_modules/.cache dist/*
+npx vitest run tests/**/*.test.js
+find / -name 'chrome*' -maxdepth 4 2>/dev/null | head
+SDD=$(find ~ -name sdd.mjs -path '*metodo*' | head -1); echo "$SDD"
+git add -A && git commit -m "docs: la clave del notario no se toca; grep -r x ~"
+git log --format='%h %s' -- 'src/*'
+sed -E 's/[a-z]*/x/g; s#/##' docs/caja-token.md
+node -e 'const r=/[~*]/.test("/"); console.log(r)'
+node ~/.hermes/hermes-sdd/actual/metodo/scripts/sdd.mjs lint --quotes
+cp -r src /tmp
+echo "{a,b}" > docs/x.md
+[ -f src/x ] && echo * || true
+B
+)"
 # Hermes solo llama a la guardia para las herramientas de su «matcher» (la expresión tiene que casar el nombre entero)
 CAMBIOS=0; poner() { [ "$2" = hooks.pre_tool_call ] && echo "$3" > "$T/gancho"; :; }
 ( HOME="$C"; mkdir -p "$C/.hermes/profiles/sdd-ejecutor"; . "$ROOT/lib/perfiles.sh"; guardia sdd-ejecutor "bash x" )
