@@ -642,6 +642,22 @@ def _etapa_de(t: dict) -> tuple:
     return "", None
 
 
+def plugin_activo(salida: str | None = None) -> bool | None:
+    """¿Está hermes-sdd activo en el perfil por defecto de Hermes? Un interruptor de Hermes Desktop lo apaga entero, y sin
+    él no corren las puertas, la firma ni Jev. None: no se sabe (Hermes no responde). `salida`: lo que respondió
+    ORDEN_PLUGINS, si ya se tiene. Con «-p default» porque el vigía del encargado corre en el perfil del encargado."""
+    try:
+        if salida is None:
+            salida = subprocess.run(list(ORDEN_PLUGINS), capture_output=True, text=True, timeout=60, env=entorno()).stdout
+        d = json.loads(salida)
+        return "hermes-sdd" in (d.get("enabled") or []) and "hermes-sdd" not in (d.get("disabled") or [])
+    except Exception:
+        return None
+
+
+ORDEN_PLUGINS = ("hermes", "-p", "default", "config", "get", "plugins", "--json")
+
+
 def vigia(repo: str, tablero: str | None = None, tarjetas: list | None = None, ahora: float | None = None) -> list:
     """Lo que el encargado debería mirar ahora, una línea estable por asunto (sin horas: el cron en modo monitor solo
     despierta al modelo si la salida cambia). Vacía si todo va bien. Cada línea: «TIPO | asunto | detalle»."""
@@ -650,6 +666,9 @@ def vigia(repo: str, tablero: str | None = None, tarjetas: list | None = None, a
     e = estado(repo, tablero, tarjetas)
     tab = e["proyecto"]
     out = []
+    if plugin_activo() is False:
+        out.append("PLUGIN APAGADO | hermes-sdd | sin él no corren las puertas, la firma ni Jev: hermes plugins enable "
+                   "hermes-sdd y reiniciar el gateway")
     for t in e["paradas"]:
         motivo = re.sub(r"\s+", " ", (t.get("motivo") or "").strip())[:160]
         out.append(f"PARADA | {t['titulo']} ({t['tarjeta']}) | {motivo or 'sin motivo'}")

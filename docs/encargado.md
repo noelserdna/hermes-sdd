@@ -209,7 +209,7 @@ Cierre propuesto, por capas:
 3. **Supervisar y arreglar** — ✅ hecha (11/11/2026): cada encargado tiene un cron **vigia** en su perfil (cada 5 min,
    modo monitor de Hermes): `hsdd_proyectos.py vigia <repo>`, sin LLM, saca una línea estable por asunto (PARADA,
    PUERTA CON ERROR, DECIDIDA SIN FIRMAR, PUERTA ESPERANDO >4 h / >24 h, LENTA >2× su mediana, CANDADO HUÉRFANO,
-   RESTOS SIN COMMIT); **solo si esa salida cambia** se despierta el modelo, que diagnostica, actúa y avisa en su tema
+   RESTOS SIN COMMIT, PLUGIN APAGADO si alguien apaga hermes-sdd en Hermes); **solo si esa salida cambia** se despierta el modelo, que diagnostica, actúa y avisa en su tema
    de Telegram. Acciones solo por `encargado.sh`, con `--seco` y anotadas en `.sdd/hermes/encargado-acciones.jsonl`:
    `reintentar <tarjeta>` (una vez por tarjeta; sus hijas pasan a la nueva; no con una puerta pendiente ni con una
    etapa viva), `limpiar`, `apartar` (a un stash con nombre, nunca se borra) y `relanzar <N>`, que el guardia manda a

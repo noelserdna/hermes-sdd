@@ -35,7 +35,12 @@ if [ -d "$SRC" ]; then
   chk "observability.shared_metrics_process._STATE (¿corre en el gateway?)" \
     "grep -q '^_STATE' '$SRC/hermes_cli/observability/shared_metrics_process.py'"
 fi
-# 4. Los perfiles de trabajo (si existen): sin plugins fuera de la lista del arnés, y la estación solo con la terminal.
+# 4. El plugin, activo en el perfil por defecto: un interruptor de Hermes Desktop lo apaga entero (PL-4)
+if hermes -p default config get plugins --json 2>/dev/null | tail -1 |
+    jq -e '((.enabled // []) | index("hermes-sdd")) and ((.disabled // []) | index("hermes-sdd") | not)' >/dev/null 2>&1; then
+  echo "ok    hermes-sdd activo en el perfil por defecto"
+else echo "AVISO hermes-sdd no está activo en el perfil por defecto: sin él no hay puertas, firma ni Jev (hermes plugins enable hermes-sdd)"; fi
+# 5. Los perfiles de trabajo (si existen): sin plugins fuera de la lista del arnés, y la estación solo con la terminal.
 #    El kanban lo añade Hermes al worker en cada tarjeta: «tools list» lo da por apagado, y encendido también vale
 . "$(dirname "$0")/perfiles.sh"
 for p in $(hermes profile list 2>/dev/null | grep -oE '(^|[ ◆])sdd-(estacion|ejecutor|p-[a-z0-9-]+)' | tr -d ' ◆' | sort -u); do

@@ -22,7 +22,7 @@ PATH_CMDS = P.PATH_CMDS
 _leer, _escribir, _ahora = N.leer, N.escribir, N.ahora
 
 __all__ = ["_avisar_fallos", "PERDIDO", "REINTENTOS_MAX", "_candado_vivo", "_reintentar_perdidos", "_reintento_reservar",
-           "_vigia_etapas", "_vigia", "_mantenimiento_diario"]
+           "_vigia_etapas", "_vigia_plugin", "_vigia", "_mantenimiento_diario"]
 
 
 # ── etapas paradas y perdidas ───────────────────────────────────────────────────────────────────────────────────
@@ -170,6 +170,39 @@ async def _vigia_etapas(bot) -> None:
     _escribir(HOME / "alertas_avisadas.json", sorted(avisadas))
 
 
+PLUGIN_CADA_S = 300
+
+
+async def _vigia_plugin(bot) -> None:
+    """hermes-sdd apagado en el perfil por defecto con el gateway en marcha (el interruptor de Hermes Desktop): este
+    bucle sigue hasta que el gateway se reinicie, así que lo dice ahora, una vez por apagón. Tras el reinicio ya no
+    corre, y lo dice el vigía del encargado (hsdd_proyectos.vigia), que es un cron de su perfil."""
+    if bot is None or time.time() - P._RT.plugin_visto < PLUGIN_CADA_S:
+        return
+    P._RT.plugin_visto = time.time()
+    try:
+        activo = PR.plugin_activo(await P._cli(*PR.ORDEN_PLUGINS))
+    except Exception:
+        activo = None
+    marca = HOME / "plugin_apagado.json"
+    if activo:
+        marca.unlink(missing_ok=True)
+    if activo is not False or marca.exists():
+        return
+    enviado = False
+    for chat in P._chats():
+        try:
+            await bot.send_message(chat_id=int(chat), text=(
+                "🔌 El plugin hermes-sdd está apagado en Hermes (¿el interruptor de la pestaña SDD en Hermes Desktop?).\n"
+                "Cuando el gateway se reinicie no habrá puertas, ni firma, ni Jev. Para encenderlo:\n"
+                "hermes plugins enable hermes-sdd"))
+            enviado = True
+        except Exception as e:
+            log.warning("hermes-sdd: aviso de plugin apagado: %s", e)
+    if enviado:   # si Telegram no lo aceptó, se vuelve a intentar
+        _escribir(marca, {"ts": _ahora()})
+
+
 async def _vigia(bot) -> None:
     """Cada minuto: cuota que ya se reinició, mensaje vivo por proyecto y resúmenes programados."""
     cuota = _leer(HOME / "cuota.json")
@@ -194,6 +227,10 @@ async def _vigia(bot) -> None:
         await _vigia_etapas(bot)
     except Exception:
         log.exception("hermes-sdd: vigía de etapas (sigue)")
+    try:
+        await _vigia_plugin(bot)
+    except Exception:
+        log.exception("hermes-sdd: vigía del plugin (sigue)")
     if bot is not None and cfg.get("mensaje_vivo"):
         vivos = _leer(HOME / "vivos.json", {}) or {}
         for b, repo in (await P._proyectos()).items():

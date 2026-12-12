@@ -67,6 +67,7 @@ una comprueba sus condiciones y queda anotada:
 | **PUERTA ESPERANDO** | Recuérdaselo una vez por tramo, con lo esencial para decidir y tu recomendación |
 | **LENTA** | Mira si avanza (commits recientes); si no, avisa; no la cortes |
 | **CANDADO HUÉRFANO** / **RESTOS SIN COMMIT** sin etapa en marcha | `apartar` (a un stash con nombre, nunca se borra) y cuéntalo |
+| **PLUGIN APAGADO** | Díselo ya a la persona: con hermes-sdd apagado en Hermes no le llega ninguna puerta, ni se firma nada. Lo enciende ella: `hermes plugins enable hermes-sdd` y reiniciar el gateway |
 | Tarjetas obsoletas | `limpiar` |
 | Hace falta rehacer una FASE ya hecha | **Pregunta antes**: `relanzar <N>` pide la aprobación de la persona; en una ronda del vigía no hay nadie, así que solo recomiéndalo |
 

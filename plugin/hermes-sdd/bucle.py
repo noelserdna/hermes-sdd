@@ -40,6 +40,7 @@ class Vivo:
     candado: int | None = None                    # descriptor con el flock de bucle.lock
     mant_vivo: bool = False                       # el mantenimiento diario está en marcha
     tg_hasta: float = 0.0                         # Telegram ha frenado los envíos (RetryAfter) hasta esta hora
+    plugin_visto: float = 0.0                     # última vez que se miró si el plugin sigue activo (vigia.py)
     # Una sola vuelta a la vez: el bucle sin Telegram (en su hilo) y el del gateway pueden convivir un tick mientras el
     # primero cede el sitio al segundo
     vuelta: threading.Lock = field(default_factory=threading.Lock)
