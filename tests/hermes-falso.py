@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Un `hermes` de mentira con memoria, para las pruebas de instalar.sh y encargado.sh: guarda perfiles y ajustes en
 $FALSO/conf.json ({"global": {…}, "perfiles": {<nombre>: {…}}}), el kanban en $FALSO/kanban.json y cada llamada en
-$FALSO/log. Responde con la forma del Hermes 1.0.2."""
+$FALSO/log. Responde con la forma del Hermes 1.0.2. Si existe $FALSO/perfiles.json (copia de
+tests/fixtures/banco/produccion/hermes-win-perfiles.json), un perfil nuevo nace con los plugins que Hermes 1.0.2 mete en
+todos, y «tools list» responde lo que se leyó en hermes-win, menos lo que se haya desactivado después."""
 import json, os, sys
 T = os.environ["FALSO"]; a = sys.argv[1:]
 open(f"{T}/log", "a").write(" ".join(a) + "\n")
@@ -9,6 +11,13 @@ conf = json.load(open(f"{T}/conf.json")); kb = json.load(open(f"{T}/kanban.json"
 perfil = None
 if a[:1] == ["-p"]:
     perfil, a = a[1], a[2:]
+if perfil == "default":
+    perfil = None
+REALES = json.load(open(f"{T}/perfiles.json")) if os.path.exists(f"{T}/perfiles.json") else {}
+def real(p):
+    return REALES.get(p) or REALES.get("sdd-ejecutor") or {}
+if perfil is not None and perfil not in conf["perfiles"] and a[:1] != ["config"]:
+    sys.exit(f"Error: Profile '{perfil}' does not exist. Create it with: hermes profile create {perfil}")
 def nodo():
     return conf["global"] if perfil is None else conf["perfiles"].setdefault(perfil, {})
 def guardar():
@@ -16,7 +25,7 @@ def guardar():
 if a[:2] == ["profile", "list"]:
     print("\n".join(conf["perfiles"]))
 elif a[:2] == ["profile", "create"]:
-    conf["perfiles"][a[2]] = {}; os.makedirs(f"{os.environ['HOME']}/.hermes/profiles/{a[2]}", exist_ok=True); guardar()
+    conf["perfiles"][a[2]] = {"plugins": {"enabled": real(a[2])["plugins_enabled"], "disabled": []}} if REALES else {}; os.makedirs(f"{os.environ['HOME']}/.hermes/profiles/{a[2]}", exist_ok=True); guardar()
 elif a[:2] == ["config", "get"]:
     v = nodo()
     for k in a[2].split("."):
@@ -34,6 +43,19 @@ elif a[:2] == ["config", "set"]:
     for k in ks[:-1]:
         n = n.setdefault(k, {})
     n[ks[-1]] = v; guardar()
+elif a[:2] == ["plugins", "disable"]:
+    pl = nodo().setdefault("plugins", {})
+    if a[2] not in pl.get("enabled", []) + pl.get("disabled", []):
+        print(f"No plugin named '{a[2]}'."); sys.exit(1)
+    pl["enabled"] = [x for x in pl.get("enabled", []) if x != a[2]]
+    pl["disabled"] = sorted(set(pl.get("disabled", [])) | {a[2]}); guardar()
+elif a[:2] == ["tools", "list"] and REALES:
+    fuera = (nodo().get("agent") or {}).get("disabled_toolsets") or []
+    for l in real(perfil)["tools_list"]:
+        w = l.split()
+        if w[2:3] == ["mobile_device"] and "hermes-mobile-app-connector" not in (nodo().get("plugins") or {}).get("enabled", []):
+            continue   # el toolset lo pone el plugin: sin él, no sale
+        print(l.replace("✓ enabled", "✗ disabled") if w[2:3] and w[2] in fuera else l)
 elif a[:3] == ["kanban", "boards", "list"]:
     print(json.dumps(kb["boards"]))
 elif a[:1] == ["kanban"] and "list" in a:   # como el real: «list» no trae las madres

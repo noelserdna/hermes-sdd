@@ -10,7 +10,7 @@ echo "OPENROUTER_API_KEY=sk-prueba" > "$HOME/.hermes/.env"
 mkdir -p "$T/bin"; : > "$T/log"
 echo '{"global": {"model": {"default": "anthropic/claude-sonnet"}, "kanban": {"auto_decompose": false}}, "perfiles": {}}' > "$T/conf.json"
 echo '{"boards": [{"slug": "demo"}], "tareas": {"demo": []}}' > "$T/kanban.json"
-cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"
+cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"; cp "$ROOT/tests/fixtures/banco/produccion/hermes-win-perfiles.json" "$T/perfiles.json"
 chmod +x "$T/bin/hermes"; export PATH="$T/bin:$PATH" FALSO="$T"
 H="$HOME/.hermes/hermes-sdd"
 
@@ -41,6 +41,29 @@ jq '.global.kanban.max_in_progress = 3' "$T/conf.json" > "$T/c" && mv "$T/c" "$T
   && echo "$o" | grep -q "kanban.max_in_progress = 3 (puesto a mano)" \
   && ok "kanban.max_in_progress puesto a mano: se respeta y se avisa" || bad "max_in_progress a mano: $(grep 'config set' "$T/log") $o"
 jq '.global.kanban.max_in_progress = 1' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"
+
+# 2b. SE-1: los perfiles de trabajo no llevan los plugins que Hermes mete en todos (profile create y hermes update). En
+#     hermes-win (12-dic) la estación y el ejecutor tenían activo hermes-mobile-app-connector: un toolset más
+#     (mobile_device) y hooks en cada llamada. Se aplica en CADA instalación, no solo al crear el perfil
+blindado() {  # blindado <perfil>: vacío si lo está; si no, lo que falla
+  local c; c=$(jq -c --arg p "$1" '.perfiles[$p]' "$T/conf.json")
+  jq -r '(.plugins.enabled - ["google", "qqbot", "weixin"] | select(length > 0) | "plugins fuera de la lista: \(join(" "))"),
+    (select(.security.allow_lazy_installs != false) | "allow_lazy_installs no es false"),
+    (select((.agent.disabled_toolsets // []) | index("mobile_device") | not) | "mobile_device no está en disabled_toolsets"),
+    (select((.agent.disabled_toolsets // []) | index("kanban")) | "¡kanban desactivado!")' <<< "$c"
+}
+for p in sdd-estacion sdd-ejecutor; do v=$(blindado $p); [ -z "$v" ] && ok "$p nace blindado: sin plugins de más ni instalaciones por su cuenta" || bad "$p recién creado: $(tr '\n' ';' <<< "$v")"; done
+v=$(hermes -p sdd-estacion tools list | awk '$2 == "enabled" {print $3}' | tr '\n' ' ')
+[ "$v" = "terminal " ] && ok "la estación solo tiene la terminal (el kanban lo pone Hermes en cada tarjeta)" || bad "herramientas de la estación: $v"
+# un «hermes update» lo vuelve a meter en un perfil que ya existe
+for p in sdd-estacion sdd-ejecutor; do
+  jq --arg p "$p" '.perfiles[$p].plugins = {enabled: ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], disabled: []} | .perfiles[$p].agent.disabled_toolsets = []
+    | .perfiles[$p].security.allow_lazy_installs = true' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"
+done
+: > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
+for p in sdd-estacion sdd-ejecutor; do v=$(blindado $p); [ -z "$v" ] && ok "$p, con los plugins de un «hermes update»: reinstalar lo vuelve a blindar" || bad "$p tras un update: $(tr '\n' ';' <<< "$v")"; done
+: > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
+grep -q "plugins disable\|config set" "$T/log" && bad "ya blindado, vuelve a escribir: $(grep "plugins disable\|config set" "$T/log")" || ok "ya blindado, no se escribe nada"
 
 # 3. con trabajo en marcha no instala: una tarjeta de la estación en marcha, o una puerta decidida
 jq '.tareas.demo = [{"id":"t_1","title":"Implementar FASE-0","status":"running","assignee":"sdd-estacion"}]' "$T/kanban.json" > "$T/k" && mv "$T/k" "$T/kanban.json"

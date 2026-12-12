@@ -80,7 +80,7 @@ t 2 "$(c "python3 $A/plugin/hermes-sdd/hsdd_revision.py revisar $R plan --ia")" 
 t 0 "$(c "bash $A/encargado.sh leccion $R plan 'Una regla general' g0123456789ab")" "permite: proponer una lección (la confirma una persona)"
 
 # ── crear: pone al día el perfil (lo repite cada instalar.sh). Con un Hermes falso con memoria (tests/hermes-falso.py)
-mkdir -p "$T/bin" "$T/h/.hermes" "$T/f" "$T/tienda"; cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"; chmod +x "$T/bin/hermes"
+mkdir -p "$T/bin" "$T/h/.hermes" "$T/f" "$T/tienda"; cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"; cp "$ROOT/tests/fixtures/banco/produccion/hermes-win-perfiles.json" "$T/f/perfiles.json"; chmod +x "$T/bin/hermes"
 echo "OPENROUTER_API_KEY=sk-prueba" > "$T/h/.hermes/.env"
 echo '{"global": {"model": {"default": "anthropic/claude-haiku", "provider": "openrouter"}}, "perfiles": {}}' > "$T/f/conf.json"
 echo '{"boards": [], "tareas": {}}' > "$T/f/kanban.json"; : > "$T/f/log"
@@ -92,6 +92,11 @@ mkdir -p "$T/h/.hermes/hermes-sdd"; PP="$T/h/.hermes/profiles/sdd-p-tienda"
 o=$(crear); rc=$?
 [ $rc = 0 ] && [ "$(pj .curator.enabled)" = false ] && [ "$(pj .terminal.cwd)" = "\"$T/tienda\"" ] && [ -s "$PP/SOUL.md" ] \
   && ok "crear: perfil, SOUL y ajustes" || bad "crear: $rc $o"
+# SE-1: el perfil del encargado tampoco lleva los plugins que Hermes mete en todos, ni al crearlo ni tras un update
+enc_blindado() { [ "$(pj '.plugins.enabled')" = '["google","qqbot","weixin"]' ] && [ "$(pj .security.allow_lazy_installs)" = false ] && pj .agent.disabled_toolsets | grep -q '"mobile_device"'; }
+enc_blindado && ok "el encargado nace blindado: sin plugins de más ni instalaciones por su cuenta" || bad "encargado sin blindar: $(pj .plugins) $(pj .security) $(pj .agent)"
+jq '.perfiles["sdd-p-tienda"].plugins = {enabled: ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], disabled: []}' "$T/f/conf.json" > "$T/c" && mv "$T/c" "$T/f/conf.json"
+crear >/dev/null; enc_blindado && ok "con los plugins de un «hermes update»: crear otra vez lo vuelve a blindar" || bad "encargado tras un update: $(pj .plugins)"
 # SE-9: repetirlo sin cambios no escribe nada (cada «config set» hace que Hermes reescanee el perfil, y la segunda
 # escritura del .env o del SOUL, también)
 touch -t 202001010101 "$PP/SOUL.md" "$PP/.env" "$PP/shell-hooks-allowlist.json"

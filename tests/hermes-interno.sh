@@ -26,6 +26,17 @@ o=$(PATH="$T/bin:$PATH" HERMES_AGENT_DIR="$T/src" bash "$ROOT/lib/comprobar-herm
 [ $rc = 1 ] && echo "$o" | grep -q '^FALTA kanban create --initial-status' && echo "$o" | grep -q '^FALTA web_server' \
   && ok "un Hermes sin --initial-status ni la identidad del panel: lo dice y sale 1" || bad "falso: $rc $o"
 echo "$o" | grep -q '^FALTA kanban schedule --until' && ok "un Hermes sin schedule --until (una etapa aparcada no volvería a su hora): lo dice" || bad "schedule --until: $o"
+# SE-1: la estación, con algo más que la terminal (y el kanban de la tarjeta): se avisa, sin fallar. La lista de
+# herramientas es la de hermes-win del 12-dic, con mobile_device puesto por hermes-mobile-app-connector
+PERF="$ROOT/tests/fixtures/banco/produccion/hermes-win-perfiles.json"
+con_perfiles() { mkdir -p "$T/f"; cp "$ROOT/tests/hermes-falso.py" "$T/bin/hermes"; cp "$PERF" "$T/f/perfiles.json"; echo '{"boards": [], "tareas": {}}' > "$T/f/kanban.json"; : > "$T/f/log"
+  jq "$1" <<< '{"global": {}, "perfiles": {"sdd-estacion": {"plugins": {"enabled": ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], "disabled": []}}}}' > "$T/f/conf.json"
+  FALSO="$T/f" PATH="$T/bin:$PATH" HERMES_AGENT_DIR="$T/src" bash "$ROOT/lib/comprobar-hermes.sh"; }
+o=$(con_perfiles .)
+echo "$o" | grep -q '^AVISO.*sdd-estacion.*mobile_device' && echo "$o" | grep -q '^AVISO.*sdd-estacion.*hermes-mobile-app-connector' \
+  && ok "la estación con herramientas o plugins de más: lo avisa" || bad "estación con mobile_device: $(echo "$o" | grep AVISO)"
+o=$(con_perfiles '.perfiles["sdd-estacion"] = {plugins: {enabled: ["google"]}, agent: {disabled_toolsets: ["mobile_device", "a2a", "todo"]}}')
+echo "$o" | grep -q '^AVISO.*sdd-estacion' && bad "avisa de una estación blindada: $o" || { echo "$o" | grep -q '^ok.*sdd-estacion' && ok "la estación blindada (solo terminal): sin aviso" || bad "no mira la estación: $o"; }
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")
