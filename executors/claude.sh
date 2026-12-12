@@ -84,9 +84,16 @@ VPID=$!
 # .sdd/hermes/decisiones y puertas), $TMPDIR y las cachés de npm y Playwright, a nivel de sistema operativo (también
 # Python o Node). Con navegador no: en macOS el sandbox no deja arrancar Chromium (puertos Mach); ahí quedan los
 # guardias y la comprobación del notario. Ver docs/ejecutores.md («Decisiones fabricadas»).
-AJUSTES=$(jq -nc --arg sb "${SDD_SANDBOX:-0}" --arg os "$(uname -s)" '
+# Tampoco lee los secretos del arnés (quien lee la clave del notario puede firmar) ni los de Hermes: Claude aplica estas
+# reglas a Read y a sus búsquedas, y con sandbox también a todo lo que lance su Bash; sin sandbox, la terminal la mira la
+# guardia (metodo/hooks/lib/secretos.py). Por la ruta escrita y por la real; las absolutas van con «//»
+CLAVE=$(. "$ROOT/lib/perfiles.sh" >/dev/null 2>&1; clave_notario)
+SECRETOS=$(for f in "$CLAVE" "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/caja-token"; do
+  echo "$f"; perl -MCwd=realpath -e 'my $r = realpath($ARGV[0]); print "$r\n" if defined $r' "$f"; done | sort -u | jq -Rc 'select(length > 0) | "Read(/\(.))"' | jq -sc .)
+AJUSTES=$(jq -nc --argjson leer "${SECRETOS:-[]}" --arg sb "${SDD_SANDBOX:-0}" --arg os "$(uname -s)" '
   {enabledPlugins: {"sdd-pipeline@noelserdna": false},
-   permissions: {deny: ["Edit(~/.hermes/**)", "Edit(.sdd/hermes/decisiones/**)", "Edit(.sdd/hermes/puertas/**)", "Edit(wiki/**)"]}}
+   permissions: {deny: (["Edit(~/.hermes/**)", "Edit(.sdd/hermes/decisiones/**)", "Edit(.sdd/hermes/puertas/**)", "Edit(wiki/**)",
+     "Read(~/.hermes/.env)", "Read(~/.hermes/auth.json)", "Read(~/.hermes/profiles/*/.env)"] + $leer)}}
   + (if $sb == "1" then {sandbox: ({enabled: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
         network: {allowedDomains: ["*"], allowLocalBinding: true},
         filesystem: {denyWrite: ["./.sdd/hermes/decisiones", "./.sdd/hermes/puertas", "./wiki"],

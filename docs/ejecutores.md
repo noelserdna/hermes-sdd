@@ -87,6 +87,9 @@ Ni escribe en `.git/config`, en `.git/hooks` o en `~/.gitconfig` (`metodo/hooks/
 más que claves inofensivas (`user.name`, `core.autocrlf`…): un alias o un gancho puestos en una orden esconden a estas reglas qué
 hace la siguiente.
 
+Claude Code fuera de la caja lleva los mismos secretos denegados en sus permisos (`Read(…)`, `executors/claude.sh`). En las
+etapas con sandbox vale también para lo que lance su terminal, Python incluido: lo impide el sistema operativo.
+
 **Lo que una guardia de texto no garantiza.** Ve la orden, no lo que hace el programa: una variable con la ruta troceada,
 un `eval` de algo calculado, `python -c`, `node -e` o un script del proyecto que abra el fichero pasan. No se persiguen
 caso a caso. Mientras el agente y el notario sean el mismo usuario del sistema, la clave está a su alcance; eso solo lo
