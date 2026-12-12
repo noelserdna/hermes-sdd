@@ -68,6 +68,33 @@ modo s-dos 3 0.1; n=$(wc -l < trabajo.txt); o=$(SDD_TOPE_MIN=1 ej prueba "otra")
 sleep 3; n=$(wc -l < trabajo.txt); sleep 1.5; pgrep -f "$T/agente s-eterno" >/dev/null && [ "$(wc -l < trabajo.txt)" = "$n" ] && ok "y la cortada no revive con ella" || bad "la cortada revive: $n → $(wc -l < trabajo.txt)"
 pkill -f "$T/agente" 2>/dev/null
 
+# 4b. SE-5: mientras dura, write_file y patch solo dentro de su repo. Hermes tiene HERMES_WRITE_SAFE_ROOT, pero la lee del
+#     entorno del proceso que escribe (agent/file_safety.py), el gateway, que sirve a todos los proyectos: puesta en el cliente
+#     `hermes -z` no llega. Lo hace la guardia, que sabe de qué ejecución es cada sesión
+modo s-raiz 12 0.1; ( SDD_TOPE_MIN=1 ej prueba "escribe" > "$T/raiz" ) & E=$!
+for _ in $(seq 1 50); do [ -s "$HOME/.hermes/hermes-sdd/ejecutor/sesiones/s-raiz" ] && break; sleep 0.2; done
+ln -s "$T" enlace-fuera; mkdir -p src
+escribe() {  # escribe <sesión> <herramienta> <campo> <valor>: el código de la guardia (2 = denegado)
+  jq -nc --arg s "$1" --arg t "$2" --arg k "$3" --arg v "$4" '{hook_event_name:"pre_tool_call", tool_name:$t, tool_input:({content:"x"} + {($k):$v}), session_id:$s, cwd:"/", profile:"sdd-ejecutor"}' |
+    env -i HOME="$HOME" PATH="$PATH" bash "$ROOT/metodo/hooks/sdd-executor-deny.sh" > "$T/escribe" 2>/dev/null; echo $?; }
+while IFS='|' read -r h k v; do
+  [ "$(escribe s-raiz "$h" "$k" "$v")" = 2 ] && grep -q "fuera del proyecto" "$T/escribe" && ok "fuera del repo, se deniega: $h $(head -c 60 <<< "${v##*/tmp*/}" | tr '\n' ' ')" || bad "debía denegar $h $v"
+done <<B
+write_file|path|$T/fuera.txt
+write_file|path|../otro-proyecto/app.js
+write_file|path|~/notas.md
+write_file|path|enlace-fuera/x.txt
+write_file|path|$R-copia/app.js
+patch|path|$T/fuera.txt
+B
+[ "$(escribe s-raiz patch patch "$(printf '*** Begin Patch\n*** Update File: src/a.js\n@@\n+x\n*** Add File: %s/fuera.txt\n+x\n*** End Patch' "$T")")" = 2 ] && ok "un parche de varios ficheros con uno fuera: se deniega" || bad "parche con un fichero fuera"
+[ "$(escribe s-raiz patch patch "$(printf '*** Begin Patch\n*** Move File: src/a.js -> %s/a.js\n*** End Patch' "$T")")" = 2 ] && ok "un parche que mueve un fichero fuera: se deniega" || bad "parche que mueve fuera"
+# lo que el ejecutor ha escrito de verdad en hermes-win (sus 5 write_file, todos iguales), y lo normal en una etapa
+for v in .sdd/route-answers.json src/nuevo/app.js "$R/src/app.js" ./docs/../src/x.js; do [ "$(escribe s-raiz write_file path "$v")" = 0 ] && ok "dentro del repo, se permite: ${v#"$T/"}" || bad "deniega de más: $v"; done
+[ "$(escribe s-raiz patch patch "$(printf '*** Begin Patch\n*** Update File: src/a.js\n@@\n+x\n*** End Patch')")" = 0 ] && ok "un parche dentro del repo: se permite" || bad "parche dentro"
+wait $E; rm -f enlace-fuera; [ "$(escribe s-a-mano write_file path "$T/fuera.txt")" = 0 ] && ok "una sesión a mano, sin ejecución viva, no se limita" || bad "sesión a mano"
+pkill -f "$T/agente" 2>/dev/null
+
 # 5. en producción: los factores de la ruta, con los topes del proyecto, y su coste y su sesión en etapas.jsonl
 jq '.ejecutores = {ruta: "hermes"} | .canales = [] | .topes = {etapa_usd: 2, ejecucion_min: 0.1}' .sdd/hermes/hermes-sdd.json > "$T/c" && mv "$T/c" .sdd/hermes/hermes-sdd.json
 rm -f .sdd/route-answers.json; : > "$T/llamadas"
