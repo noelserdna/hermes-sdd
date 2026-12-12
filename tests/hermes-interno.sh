@@ -55,5 +55,8 @@ P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")
 [ "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)" = "$pv $pc" ] \
   && ok "la versión probada es la de producción ($pv ${pc:0:8})" || bad "probada «$(bash "$ROOT/lib/comprobar-hermes.sh" --probada)», en hermes-win corre «${pv} ${pc}»"
-grep -q '^requires_hermes: ">=0.23"' "$ROOT/plugin/hermes-sdd/plugin.yaml" && ok "plugin.yaml declara la versión mínima de Hermes" || bad "requires_hermes"
+# EJ-8/SE-10: el mínimo es la 1.0 (schedule --until, los perfiles, lo que mira comprobar-hermes): con un Hermes anterior el
+# plugin no carga y lo dice, en vez de fallar a mitad de una etapa. Y la documentación no manda instalar uno más viejo
+grep -q '^requires_hermes: ">=1\.0"' "$ROOT/plugin/hermes-sdd/plugin.yaml" && ok "plugin.yaml exige Hermes ≥ 1.0" || bad "requires_hermes: $(grep requires_hermes "$ROOT/plugin/hermes-sdd/plugin.yaml")"
+grep -q 'hermes-agent) ≥ 1\.0' "$ROOT/README.md" && ok "README: pide Hermes ≥ 1.0" || bad "README: $(grep -o 'hermes-agent) ≥ [0-9.]*' "$ROOT/README.md")"
 exit $fail
