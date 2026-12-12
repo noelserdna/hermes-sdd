@@ -144,4 +144,49 @@ r = d.post(f"{B}/nuevo", json={"nombre": "x", "que": "corto"})
 ok(r.status_code == 409 and not (T / "proys" / "x").exists(), "nuevo: lo que no procede se rechaza sin crear nada")
 ok(cliente(host="10.0.0.5").post(f"{B}/nuevo", json={"nombre": "otra", "que": "una app que nadie de aquí pidió, desde fuera"}).status_code == 403,
    "nuevo: nadie de fuera crea proyectos")
+
+# ── PL-1: el panel corre en el loop del gateway; una ruta lenta no puede parar lo demás (puertas, firma, Jev, avisos) ──
+LENTO = 2
+(T / "bin").mkdir(); (T / "arnes").mkdir()
+(T / "bin/hermes").write_text(f"#!/bin/sh\nsleep {LENTO}\necho '" + json.dumps([{"slug": "demo", "default_workdir": str(R)}]) + "'\n")
+(T / "bin/hermes").chmod(0o755); os.environ["PATH"] = f"{T / 'bin'}{os.pathsep}{os.environ['PATH']}"
+# deja constancia de cuándo entra y cuándo sale: dos altas a la vez reescriben encargados.json y se pisarían
+(T / "arnes/encargado.sh").write_text(f'echo entra >> "{T}/altas"; sleep {LENTO}; echo sale >> "{T}/altas"; echo "encargado de $2"\n')
+(HOME / "instalacion.json").write_text(json.dumps({"root": str(T / "arnes")})); (R / ".sdd/hermes").mkdir(parents=True, exist_ok=True)
+
+async def sin_bloquear():
+    import httpx, time
+    app = FastAPI(); app.state.auth_required = False; app.include_router(api.router, prefix=B)
+    async def parones(*peticiones):
+        """Las respuestas y el mayor parón (s) de una corrutina que debería avanzar cada 50 ms mientras tanto."""
+        peor, fin = 0.0, False
+        async def late():
+            nonlocal peor
+            t = time.monotonic()
+            while not fin:
+                await asyncio.sleep(0.05); ahora = time.monotonic(); peor = max(peor, ahora - t); t = ahora
+        l = asyncio.create_task(late()); await asyncio.sleep(0.1)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://panel", timeout=60) as cl:
+            rs = await asyncio.gather(*(cl.request(*p[:2], **(p[2] if len(p) > 2 else {})) for p in peticiones))
+        await asyncio.sleep(0.1); fin = True; await l
+        return rs, peor
+    alta = ("POST", f"{B}/encargado", {"json": {"tablero": "demo"}})
+    (r, r2), peor = await parones(alta, alta)
+    ok(r.status_code == r2.status_code == 200 and "encargado de" in r.json()["salida"] and peor < LENTO / 2,
+       f"/encargado no para el loop del gateway (parón de {peor:.1f} s)")
+    ok((T / "altas").read_text().split() == ["entra", "sale"] * 2, "y dos altas a la vez van una detrás de otra")
+    (r,), peor = await parones(("POST", f"{B}/encargado", {"json": {"tablero": "otro"}}))
+    ok(r.status_code == 404 and peor < LENTO / 2, f"/encargado de un proyecto que no existe: 404, sin parar el loop ({peor:.1f} s)")
+    (r,), peor = await parones(("GET", f"{B}/proyectos"))
+    ok([p["tablero"] for p in r.json()["proyectos"]] == ["demo"] and peor < LENTO / 2, f"/proyectos no para el loop del gateway (parón de {peor:.1f} s)")
+    real = api.N.fichero_evidencia
+    api.N.fichero_evidencia = lambda *a: (time.sleep(LENTO), real(*a))[1]   # un disco lento (o 25 MB que codificar)
+    try:
+        (r,), peor = await parones(("GET", f"{B}/evidencia64/g1/a.png"))
+        ok(r.json()["datos"].startswith("data:image/png;base64,") and peor < LENTO / 2, f"evidencia64 no para el loop del gateway (parón de {peor:.1f} s)")
+        (r,), _ = await parones(("GET", f"{B}/evidencia64/g1/nohay.png"))
+        ok(r.status_code in (404, 409), "y una evidencia que no existe se sigue rechazando")
+    finally:
+        api.N.fichero_evidencia = real
+asyncio.run(sin_bloquear())
 sys.exit(1 if fallos else 0)
