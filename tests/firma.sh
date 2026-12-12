@@ -108,5 +108,23 @@ puerta d4 entrega "" "$EN" '{"demo":"evidencias/ENTREGA/MONTAJE-ENTREGA.mp4"}'; 
 [ "$(demo_de entrega-1)" = "Demo: evidencias/ENTREGA/MONTAJE-ENTREGA.mp4 (no vista en la puerta)" ] && ok "entrega: el tag lleva también su demo" || bad "entrega: $out · $(tag entrega-1 | head -12)"
 puerta d5 entrega "" '[{"verbo":"acepto","etiqueta":"✅"}]'; out=$(bash "$ROOT/decidir.sh" d5 acepto 2>&1)
 [ "$(demo_de entrega-2)" = "Demo: none" ] && ok "una puerta sin demo: «Demo: none»" || bad "sin demo: $out · $(demo_de entrega-2)"
-# PASO-3
+
+# ── 3. verificar.sh --estricto: un tag del notario sin firma no pasa ─────────────────────────────────────────────────
+# (club: sus 15 tags son anteriores a la clave; puestos a mano hoy, saldrían igual y con código 0)
+ver() { out=$(bash "$ROOT/verificar.sh" "$R" --clave "$T/notario.pub" "$@" 2>&1); rc=$?; }
+ver --estricto; [ "$rc" = 0 ] && echo "$out" | grep -q "^OK         tag entrega-2$" && ok "estricto: con todo firmado por el notario, pasa" || bad "estricto limpio: $rc $(echo "$out" | grep -v ^OK)"
+# como los de club: anotado, con su Accepted-by y su canal, sin firma; y uno ligero, que ni mensaje tiene
+git tag -a fase-7-accepted -m "FASE-7 accepted
+
+Accepted-by: Andrés León
+Approver-role: Cliente
+Channel: local:andres host:pc club/t_1
+Demo: none"; git tag fase-8-accepted
+ver; [ "$rc" = 0 ] && echo "$out" | grep -q "^SIN FIRMA  tag fase-7-accepted$" && ok "sin --estricto, como siempre: lo dice y sale 0" || bad "sin estricto: $rc $out"
+ver --estricto; [ "$rc" = 1 ] && echo "$out" | grep -q "^SIN FIRMA  tag fase-7-accepted$" && echo "$out" | grep -q "^SIN FIRMA  tag fase-8-accepted$" \
+  && ok "estricto: un tag sin firma (anotado o ligero) sale con 1" || bad "estricto: $rc $(echo "$out" | grep -v ^OK)"
+git tag -d fase-7-accepted fase-8-accepted >/dev/null
+A=$(ls "$HERMES_SDD_HOME"/actas/local/d5.json); mv "$A.sig" "$T/d5.sig"; ver --estricto
+[ "$rc" = 1 ] && echo "$out" | grep -q "^SIN FIRMA  acta d5$" && ok "estricto: y un acta sin firma también" || bad "acta: $rc $(echo "$out" | grep -v ^OK)"
+mv "$T/d5.sig" "$A.sig"
 exit $fail
