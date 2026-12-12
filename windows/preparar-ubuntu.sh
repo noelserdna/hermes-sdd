@@ -6,12 +6,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/noelserdna/hermes-sdd/main/windows/preparar-ubuntu.sh -o p.sh && bash p.sh
 #
 # Se puede repetir: lo que ya está instalado se salta.
-#   1. paquetes del sistema (git jq rsync python3 perl openssl,    5. Hermes Agent y Claude Code si faltan
+#   1. paquetes del sistema (git jq rsync python3 perl openssl,    5. clon en ~/hermes-sdd (si no se ejecuta desde uno)
 #      ffmpeg y espeak-ng: la voz en off de las demos; tesseract: leer capturas)
-#   2. Node 22 si no hay un Node ≥ 20                              6. identidad de git (avisa si falta)
-#   3. Docker, para la caja local donde trabaja el agente          7. clon en ~/hermes-sdd (si no se ejecuta desde uno)
+#   2. Node 22 si no hay un Node ≥ 20                              6. Hermes Agent (la versión probada) y Claude Code si faltan
+#   3. Docker, para la caja local donde trabaja el agente          7. identidad de git (avisa si falta)
 #   4. WSL: systemd y sin el PATH de Windows                       8. instalar.sh, si Hermes ya tiene un modelo configurado
-# HSDD_SIN_AGENTES=1 salta el paso 5 (pruebas). Probado en PcWindows (Windows 10 22H2, Ubuntu 26.04), 20/11/2026.
+# HSDD_SIN_AGENTES=1 salta el paso 6 (pruebas). Probado en PcWindows (Windows 10 22H2, Ubuntu 26.04), 20/11/2026.
 set -euo pipefail
 REPO_URL=https://github.com/noelserdna/hermes-sdd
 paso() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
@@ -69,27 +69,7 @@ else
   if [ -n "$REINICIAR" ]; then aviso "se aplica al reiniciar Ubuntu (instalar.ps1 lo hace; a mano: wsl --terminate Ubuntu en PowerShell)"; fi
 fi
 
-paso "5/8 Hermes Agent y Claude Code"
-if [ -n "${HSDD_SIN_AGENTES:-}" ]; then aviso "saltado (HSDD_SIN_AGENTES)"
-else
-  if command -v hermes >/dev/null; then ok "Hermes ya instalado"
-  else   # --non-interactive: sin el asistente de configuración (pide modelo y claves; se configura después)
-    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive; export PATH="$HOME/.local/bin:$PATH"; ok "Hermes instalado"; fi
-  if command -v claude >/dev/null; then ok "Claude Code ya instalado"
-  else curl -fsSL https://claude.ai/install.sh | bash; ok "Claude Code instalado"; fi
-fi
-
-paso "6/8 Identidad de git"
-git config --global core.autocrlf input
-FALTA_GIT=""
-if git var GIT_COMMITTER_IDENT >/dev/null 2>&1 && [ -n "$(git config --global user.email || true)" ]; then
-  ok "$(git config --global user.name) <$(git config --global user.email)>"
-else
-  FALTA_GIT=1; aviso "git no sabe quién eres: los proyectos nuevos no podrían hacer su primer commit. Ponlo una vez con:"
-  echo '      git config --global user.name "Tu nombre"; git config --global user.email "tu@correo"'
-fi
-
-paso "7/8 hermes-sdd"
+paso "5/8 hermes-sdd"   # antes que Hermes: el clon dice qué Hermes es el probado
 AQUI=""; f="${BASH_SOURCE[0]:-}"   # si el script no está dentro de un clon, se clona en ~/hermes-sdd
 [ -n "$f" ] && [ -f "$f" ] && AQUI="$(cd "$(dirname "$f")/.." && pwd)"
 if [ -n "$AQUI" ] && [ -f "$AQUI/instalar.sh" ] && [ "${AQUI#/mnt/}" = "$AQUI" ]; then DIR=$AQUI; ok "uso el clon $DIR"
@@ -97,6 +77,28 @@ else
   DIR="$HOME/hermes-sdd"
   if [ -d "$DIR/.git" ]; then git -C "$DIR" pull -q --ff-only && ok "actualizado $DIR"
   else git clone -q "$REPO_URL" "$DIR" && ok "clonado en $DIR"; fi
+fi
+
+paso "6/8 Hermes Agent y Claude Code"
+if [ -n "${HSDD_SIN_AGENTES:-}" ]; then aviso "saltado (HSDD_SIN_AGENTES)"
+else
+  if command -v hermes >/dev/null; then ok "Hermes ya instalado"
+  else   # --non-interactive: sin el asistente de configuración (pide modelo y claves; se configura después)
+    # --commit: el Hermes con el que se ha probado el arnés, no el último publicado (SE-7)
+    read -r HV HC < <(bash "$DIR/lib/comprobar-hermes.sh" --probada)
+    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --commit "$HC"; export PATH="$HOME/.local/bin:$PATH"; ok "Hermes $HV instalado (el probado con el arnés)"; fi
+  if command -v claude >/dev/null; then ok "Claude Code ya instalado"
+  else curl -fsSL https://claude.ai/install.sh | bash; ok "Claude Code instalado"; fi
+fi
+
+paso "7/8 Identidad de git"
+git config --global core.autocrlf input
+FALTA_GIT=""
+if git var GIT_COMMITTER_IDENT >/dev/null 2>&1 && [ -n "$(git config --global user.email || true)" ]; then
+  ok "$(git config --global user.name) <$(git config --global user.email)>"
+else
+  FALTA_GIT=1; aviso "git no sabe quién eres: los proyectos nuevos no podrían hacer su primer commit. Ponlo una vez con:"
+  echo '      git config --global user.name "Tu nombre"; git config --global user.email "tu@correo"'
 fi
 
 paso "8/8 Instalar el arnés"
@@ -111,12 +113,12 @@ if ! command -v hermes >/dev/null || [ -z "$modelo" ]; then
     4. claude setup-token && bash $DIR/caja-token.sh     # el token de la caja (pégalo cuando lo pida)
     5. cd $DIR && bash instalar.sh && hermes gateway restart
 EOF
-  if [ -n "$FALTA_GIT" ]; then echo "    y la identidad de git (paso 6)"; fi
+  if [ -n "$FALTA_GIT" ]; then echo "    y la identidad de git (paso 7)"; fi
   exit 0
 fi
 cd "$DIR" && bash instalar.sh
 echo; ok "Listo. Prueba: cd $DIR && bash tests/todo.sh"
-if [ -n "$FALTA_GIT" ]; then aviso "falta la identidad de git (paso 6)"; fi
+if [ -n "$FALTA_GIT" ]; then aviso "falta la identidad de git (paso 7)"; fi
 if [ ! -s "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/caja-token" ]; then
   aviso "falta el token de la caja: claude setup-token y luego bash $DIR/caja-token.sh"
 fi

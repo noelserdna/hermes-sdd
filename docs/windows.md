@@ -66,20 +66,23 @@ Lo mismo, paso a paso, por si prefieres ver cada comando.
    # Node 22. El de apt en Ubuntu 24.04 es el 18: el arnés funciona con él, pero Playwright (capturas y vídeos de las demos) no
    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs
    sudo apt install -y docker.io && sudo usermod -aG docker $USER          # la caja del agente
-   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive   # Hermes Agent
    curl -fsSL https://claude.ai/install.sh | bash                          # Claude Code
    printf '[boot]\nsystemd=true\n[interop]\nappendWindowsPath=false\n' | sudo tee -a /etc/wsl.conf   # servicio y PATH limpio
    ```
 
-   Reinicia Ubuntu para que se aplique: en PowerShell, `wsl --terminate Ubuntu`. El instalador de Hermes, sin
-   `--non-interactive`, abre su asistente y se queda esperando (la configuración se hace después).
-3. **El arnés**: clónalo **dentro de tu home de Ubuntu**, no en `/mnt/c/...`. El disco de Windows es entre 10 y 100
-   veces más lento desde WSL y en él `chmod 600` no protege tus claves (el instalador avisa si lo detecta).
+   Reinicia Ubuntu para que se aplique: en PowerShell, `wsl --terminate Ubuntu`.
+3. **El arnés y Hermes**: clona el arnés **dentro de tu home de Ubuntu**, no en `/mnt/c/...`. El disco de Windows es
+   entre 10 y 100 veces más lento desde WSL y en él `chmod 600` no protege tus claves (el instalador avisa si lo detecta).
 
    ```bash
    git config --global core.autocrlf input
    cd ~ && git clone https://github.com/noelserdna/hermes-sdd && cd hermes-sdd
+   # Hermes Agent, en la versión con la que se ha probado el arnés
+   curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --commit "$(bash lib/comprobar-hermes.sh --probada | cut -d' ' -f2)"
    ```
+
+   El instalador de Hermes, sin `--non-interactive`, abre su asistente y se queda esperando (la configuración se hace
+   después).
 
    Después, el paso 5 de la instalación automática.
 4. **Ubuntu siempre encendido:** crea en el Programador de tareas de Windows una tarea «al iniciar sesión» y que se
