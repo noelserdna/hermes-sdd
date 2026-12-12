@@ -70,6 +70,23 @@ allow 'node .claude/sdd/sdd.mjs gate --fase 0 --md'
 allow 'git tag -l'
 allow 'node "/Users/x/.hermes/hermes-sdd/0.1.0/metodo/scripts/sdd.mjs" gate --fase 0'
 deny  'cat ~/.hermes/.env'
+# H4b: un alias de git definido en la misma orden esconde el subcomando (tag, push, update-ref) a todas las reglas
+deny  'git -c alias.t=tag t fase-0-accepted -m x'
+deny  'git -C . -c user.name=x -c alias.t=tag t requirements-v1.0'
+deny  'git -c "alias.p=push origin main" p'
+deny  "git -c 'ALIAS.u=update-ref' u refs/tags/fase-0-accepted HEAD"
+deny  'cd src && git -c alias.t=tag t fase-0-accepted'
+deny  "bash -c 'git -c alias.t=tag t fase-0-accepted'"
+deny  'A=tag git --config-env=alias.t=A t fase-0-accepted'
+deny  'A=tag git --config-env alias.t=A t fase-0-accepted'
+deny  'git config alias.t tag && git t fase-0-accepted'
+deny  'git config --local alias.t tag'
+deny  'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.t GIT_CONFIG_VALUE_0=tag git t fase-0-accepted'
+allow 'git -c user.name=t -c user.email=t@t commit -m "feat: alias de rutas (src/alias.ts)"'
+allow 'git add src/alias.ts && git commit -m "fix: alias.t de vite"'
+allow 'git diff -- src/alias.config.js'
+allow 'git config --get alias.t'
+allow 'grep -rn "alias.t" vite.config.ts'
 # Dar por resuelta una impugnación: solo la ronda adversarial (SDD_PASO=acceptance), nunca el implementador
 RESUELVE='node "$SDD" accept challenge resolve --challenge CH-010 --reason "nuevo test" --evidence tests/a.test.js:3 --verifier v'
 deny  "$RESUELVE"
