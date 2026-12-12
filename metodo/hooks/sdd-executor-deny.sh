@@ -146,6 +146,12 @@ check 'accept[[:space:]]+record'                                  "$INVOCA" "reg
   check 'accept[[:space:]]+challenge[[:space:]]+resolve'           "$INVOCA" "dar por resuelta una impugnación es de la ronda adversarial (verificador independiente), no de quien la arregla"
 check '^[[:space:]]*git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+(tag|update-ref)[[:space:]].*(fase-([0-9]+|\$\{?[A-Za-z_]+\}?)-accepted|requirements-v|refs/tags)' \
   "$SEGMENTOS" "crear o mover tags de aceptación es del notario"
+# Un alias definido en la propia orden (-c, --config-env, GIT_CONFIG_KEY_n) o con «git config» esconde el subcomando a las
+# reglas de tags, update-ref y push. Se mira sin comillas y sin distinguir mayúsculas, como lee git las secciones; leerlos vale
+SIN_COMILLAS=$(printf '%s' "$CMD_SIN_ARNES" | perl -0pe 's/\\\n/ /g; s/["\x27\\]//g' | tr '[:upper:]' '[:lower:]')
+GIT_="(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]])?"
+check "${GIT_}(-c[[:space:]]*|--config-env(=|[[:space:]]+))alias\\.[^[:space:]=]+=|git_config_key_[0-9]+=alias\\.|${GIT_}config[[:space:]]([^;&|]*[[:space:]])?alias\\.[^[:space:]]+[[:space:]]+[^[:space:];&|<>0-9]" \
+  "$SIN_COMILLAS" "un alias de git esconde qué orden se ejecuta: escribe la orden de git entera"
 check 'route[[:space:]].*--write'                                 "$INVOCA" "confirmar la ruta es una decisión humana"
 check 'journal[[:space:]]+add.*--kind[[:space:]]+(decision|gate)' "$INVOCA" "anotar decisiones o puertas en el diario es del notario"
 check '(^|[^a-z])hermes[[:space:]]+kanban'                        "$CMD_SIN_ARNES" "el ejecutor no mueve tarjetas del kanban"
