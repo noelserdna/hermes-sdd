@@ -65,7 +65,7 @@ D=$(readlink "$H/actual")
 grep -q "profile create sdd-estacion" "$T/log" && grep -q "profile create sdd-ejecutor" "$T/log" && [ -f "$HOME/.hermes/profiles/sdd-estacion/SOUL.md" ] \
   && ok "crea los perfiles que faltan" || bad "perfiles: $(cat "$T/log")"
 [ "$(jq -r '.global.kanban.max_in_progress' "$T/conf.json")" = 1 ] && ok "fija kanban.max_in_progress = 1 (una etapa a la vez)" || bad "max_in_progress"
-[ "$(jq -r '.perfiles["sdd-estacion"].timeouts.tools.sequential_call' "$T/conf.json")" = 5400 ] && ok "ajustes del perfil escritos" || bad "ajustes: $(cat "$T/conf.json")"
+[ "$(jq -r '.perfiles["sdd-estacion"].timeouts.tools.sequential_call' "$T/conf.json")" = 7500 ] && ok "ajustes del perfil escritos" || bad "ajustes: $(cat "$T/conf.json")"
 
 # 2. repetir: no borra ni recrea perfiles, ningún «config set» (cada uno reescanea el perfil) y no toca «actual»
 : > "$T/log"; o=$(bash "$ROOT/instalar.sh" 2>&1); rc=$?

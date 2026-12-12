@@ -189,13 +189,14 @@ perfil() {  # perfil <nombre> <descripción>: lo crea si no existe (nunca se bor
   return 0
 }
 DENY='["*accept record*","*git tag*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*hsdd_nucleo.py*","*hsdd_proyectos.py*","*jev.json*","*sdd.json*","*hermes kanban*","*sqlite3*"]'
-ENV_PERFIL=$({ grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "TERMINAL_MAX_FOREGROUND_TIMEOUT=5400"; })
+. "$DEST/lib/plazos.sh"   # PLAZO_HERRAMIENTA_S: más que la tarjeta más larga
+ENV_PERFIL=$({ grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "TERMINAL_MAX_FOREGROUND_TIMEOUT=$PLAZO_HERRAMIENTA_S"; })
 
 if [ "$SIN_PERFILES" != true ]; then   # --sin-estacion: no tocar los perfiles
 echo "· Perfil $P"
 NUEVO_P=false; perfil "$P" "Estación hermes-sdd: ejecuta etapa.sh y mueve la tarjeta según su resultado. No decide nada." && NUEVO_P=true
 PD="$HH/profiles/$P"; mkdir -p "$PD"
-fichero "$PD/SOUL.md" < "$DEST/profiles/sdd-estacion/SOUL.md"
+fichero "$PD/SOUL.md" < <(sed "s|{{PLAZO_HERRAMIENTA_S}}|$PLAZO_HERRAMIENTA_S|g" "$DEST/profiles/sdd-estacion/SOUL.md")
 for k in default provider base_url api_mode; do
   v=$(hermes config get "model.$k" 2>/dev/null | tail -1 || true); [ -n "$v" ] && poner "$P" "model.$k" "$v"
 done
@@ -204,7 +205,7 @@ if $NUEVO_P; then   # herramientas: al crearlo (desactivarlas otra vez reescribe
   hermes -p "$P" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search file skills >/dev/null 2>&1 || true
 fi
-poner "$P" timeouts.tools.sequential_call 5400; poner "$P" timeouts.tools.concurrent_batch 5400
+poner "$P" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$P" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$P" auxiliary.background_review.enabled false; poner "$P" curator.enabled false; poner "$P" memory.memory_enabled false
 poner "$P" approvals.deny "$DENY"
 
@@ -220,7 +221,7 @@ if $NUEVO_E; then
   hermes -p "$E" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search kanban >/dev/null 2>&1 || true
 fi
-poner "$E" timeouts.tools.sequential_call 5400; poner "$E" timeouts.tools.concurrent_batch 5400
+poner "$E" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$E" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$E" auxiliary.background_review.enabled false; poner "$E" curator.enabled false; poner "$E" memory.memory_enabled false
 poner "$E" skills.write_approval true
 poner "$E" skills.external_dirs "[\"$HOME_SDD/actual/metodo/skills\"]"

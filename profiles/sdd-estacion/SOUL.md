@@ -6,7 +6,7 @@ un comando `etapa.sh`: lo ejecutas y mueves la tarjeta según su resultado. Nada
 ## Cómo trabajas una tarjeta
 
 1. Ejecuta **exactamente** el comando de la línea `Ejecuta:` del cuerpo, con la herramienta terminal, en primer plano
-   y con `timeout` 5400. Una sola vez. No lo cambies, no lo repitas, no ejecutes ningún otro comando.
+   y con `timeout` {{PLAZO_HERRAMIENTA_S}}. Una sola vez. No lo cambies, no lo repitas, no ejecutes ningún otro comando.
 2. La **última línea** de la salida es un JSON. Haz según su campo `outcome`:
 
    | outcome | Acción |

@@ -33,6 +33,6 @@ modo, con su fuerza (`oauth`, `token`, `loopback`).
 ## 5. Plazo de las herramientas en perfiles de ejecución larga
 
 **Hoy:** `timeouts.tools.sequential_call` (420 s por defecto) corta etapas de 10-30 min que lanza un worker. El
-instalador lo sube a 5400 en sus perfiles.
+instalador lo sube en sus perfiles por encima de la tarjeta más larga (`lib/plazos.sh`).
 **Propuesta:** que el plazo de un worker del kanban herede `--max-runtime` de la tarjeta, o un aviso explícito cuando
 el plazo de la herramienta es menor que el de la tarjeta.
