@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Firma honesta (C3): el tag dice quién decidió de verdad. Tres tipos de actor en aprobadores.json: persona (por
+# defecto), delegado (un agente que decide «por» una persona) y regla; y las reglas que firman en nombre de Jev.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export HERMES_SDD_HOME="$T/home"; mkdir -p "$HERMES_SDD_HOME/puertas"; unset HERMES_SDD_ACTOR
+fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
+SDD="$ROOT/metodo/scripts/sdd.mjs"; NUC="$ROOT/plugin/hermes-sdd/hsdd_nucleo.py"
+
+R="$T/repo"; cp -R "$ROOT/metodo/examples/todo-app" "$R"; cd "$R"; R=$(pwd)
+git init -q -b main && git config user.email t@t && git config user.name t && git config commit.gpgsign false
+cp "$ROOT/metodo/templates/pipeline-state.template.json" pipeline-state.json; printf "pipeline-state.json\n.sdd/\nevidencias/\n" >> .gitignore
+git add -A && git commit -qm "chore: toy project"
+ssh-keygen -q -t ed25519 -N "" -C notario-prueba -f "$T/notario"
+echo "{\"clave_notario\": \"$T/notario\"}" > "$HERMES_SDD_HOME/sdd.json"
+# Como en hermes-win: la persona, y el agente que supervisa las pruebas, que entra por el mismo usuario del sistema
+jq -n --arg u "$USER" '{
+  andres: {nombre:"Andrés León", rol:"Cliente", canales:{telegram:"111", local:$u}},
+  supervisor: {tipo:"delegado", por:"andres", nombre:"Claude (supervisor)", rol:"Agente", canales:{local:$u, telegram:"222"}},
+  nocturna: {tipo:"regla", nombre:"aceptar-de-noche", canales:{telegram:"333"}},
+  suelto: {tipo:"delegado", nombre:"Sin nadie detrás", rol:"Agente", canales:{telegram:"444"}}}' > "$HERMES_SDD_HOME/aprobadores.json"
+puerta() {  # puerta <id> <tipo> <fase> <opciones> [campos extra]: abierta en el índice y con su copia en el repo
+  mkdir -p .sdd/hermes/puertas; local x=${5:-}; [ -n "$x" ] || x='{}'
+  jq -n --arg i "$1" --arg t "$2" --arg f "$3" --argjson o "$4" --argjson x "$x" --arg s "$(git rev-parse HEAD)" --arg r "$R" \
+    '{id:$i, tipo:$t, fase:$f, tablero:"", tarjeta:"", repo:$r, titulo:$t, texto:"", sha:$s, creada:"2000-01-01T00:00:00Z", opciones:$o} + $x' > ".sdd/hermes/puertas/$1.json"
+  jq '.estado = "abierta"' ".sdd/hermes/puertas/$1.json" > "$HERMES_SDD_HOME/puertas/$1.json"; }
+decide() {  # decide <id> <verbo> <texto> <canal> <ident>: por el núcleo, como cualquier canal, y lo firma el notario
+  out=$(python3 "$NUC" decidir "$1" "$2" "$3" "$4" "$5" '{"msg":"42"}' 2>&1) || { rc=2; return 0; }
+  out=$(bash "$ROOT/firmar.sh" "$R" "$1" 2>&1); rc=$?; }
+tag() { git cat-file tag "$1" 2>/dev/null; }
+REQ='[{"verbo":"acepto","etiqueta":"✅ Apruebo"},{"verbo":"cambios","etiqueta":"✏️","texto":true}]'
+version() { sed -i.bak -E "s/^> \*\*Version:\*\*.*/> **Version:** $1/; s/^> \*\*Status:\*\*.*/> **Status:** Review/" requirements/REQUIREMENTS.md
+  rm -f requirements/REQUIREMENTS.md.bak; git commit -qam "docs(requirements): v$1"; }
+
+# ── 1. quién decidió ────────────────────────────────────────────────────────────────────────────────────────────────
+version 2.0; puerta p1 requisitos "" "$REQ"; decide p1 acepto "" telegram 111
+tag requirements-v2.0 | grep -qx "Approved-by: Andrés León" && tag requirements-v2.0 | grep -qx "Approver-role: Cliente" && tag requirements-v2.0 | grep -qx "Actor-type: persona" \
+  && ok "decide una persona: el tag lleva su nombre y su rol, y dice que es una persona" || bad "persona: $out $(tag requirements-v2.0 | head -8)"
+version 2.1; puerta p2 requisitos "" "$REQ"; decide p2 acepto "" telegram 222
+tag requirements-v2.1 | grep -qx "Approved-by: Claude (supervisor), por delegación de Andrés León" && tag requirements-v2.1 | grep -qx "Actor-type: delegado" \
+  && ! tag requirements-v2.1 | grep -qx "Approver-role: Cliente" \
+  && ok "decide un delegado: el tag dice «por delegación de Andrés León», no que lo aprobó el cliente" || bad "delegado: $out $(tag requirements-v2.1 | head -8)"
+grep -q "^> \*\*Approved by:\*\* Claude (supervisor), por delegación de Andrés León (Agente)" requirements/REQUIREMENTS.md \
+  && ok "…y REQUIREMENTS.md también" || bad "Approved by: $(grep 'Approved by' requirements/REQUIREMENTS.md)"
+version 2.2; puerta p3 requisitos "" "$REQ"; decide p3 acepto "" telegram 333
+tag requirements-v2.2 | grep -qx "Approved-by: Regla aceptar-de-noche" && tag requirements-v2.2 | grep -qx "Actor-type: regla" \
+  && ! grep -q "Ejemplos revisados por" requirements/REQUIREMENTS.md \
+  && ok "decide una regla: el tag dice «Regla <nombre>» y nadie consta como revisor de los ejemplos" || bad "regla: $out $(tag requirements-v2.2 | head -8)"
+version 2.3; puerta p4 requisitos "" "$REQ"; decide p4 acepto "" telegram 444
+[ "$rc" != 0 ] && echo "$out" | grep -q "no dice por quién decide" && ! git tag -l | grep -qx requirements-v2.3 \
+  && ok "un delegado sin la persona por la que decide no se firma" || bad "delegado suelto: $rc $out"
+
+# El canal local es el mismo usuario del sistema para los dos: el agente dice quién es con HERMES_SDD_ACTOR
+puerta p5 requisitos "" "$REQ"; out=$(HERMES_SDD_ACTOR=supervisor bash "$ROOT/decidir.sh" p5 acepto 2>&1)
+tag requirements-v2.3 | grep -qx "Approved-by: Claude (supervisor), por delegación de Andrés León" \
+  && ok "decidir.sh con HERMES_SDD_ACTOR=supervisor: firma como delegado" || bad "decidir.sh delegado: $out $(tag requirements-v2.3 | head -5)"
+version 2.4; puerta p6 requisitos "" "$REQ"; out=$(bash "$ROOT/decidir.sh" p6 acepto 2>&1)
+tag requirements-v2.4 | grep -qx "Approved-by: Andrés León" && ok "decidir.sh sin decir nada: la persona, como siempre" || bad "decidir.sh persona: $out"
+version 2.5; puerta p7 requisitos "" "$REQ"; out=$(HERMES_SDD_ACTOR=otro bash "$ROOT/decidir.sh" p7 acepto 2>&1) \
+  && bad "un actor que no existe decide" || { echo "$out" | grep -q "otro" && [ "$(jq -r .estado "$HERMES_SDD_HOME/puertas/p7.json")" = abierta ] \
+  && ok "HERMES_SDD_ACTOR con una identidad que no es suya: no decide (ni cae en la persona)" || bad "actor ajeno: $out"; }
+
+# Las reglas que firman en nombre de Jev (material-montana8, FASE-1: «Accepted-by: Jev (regla)», sin decir cuál)
+echo '{"defecto":"auto"}' > "$HERMES_SDD_HOME/jev.json"
+puerta p8 requisitos "" "$REQ" '{"por_respuestas": true}'
+python3 - "$ROOT" <<'P' >/dev/null
+import sys; sys.path.insert(0, sys.argv[1] + "/plugin/hermes-sdd"); import hsdd_nucleo as N
+p = N.leer(N.indice("p8")); v, r = N.regla_jev(p)
+N.aplicar_jev("p8", {"choice": v, "p": 1.0, "confidence": 1.0, "modelo": "regla", "regla": r})
+P
+out=$(bash "$ROOT/firmar.sh" "$R" p8 2>&1)
+tag requirements-v2.5 | grep -qx "Approved-by: Regla cambio-por-respuestas" && tag requirements-v2.5 | grep -qx "Actor-type: regla" \
+  && tag requirements-v2.5 | grep -qx "Approver-role: Regla automática (modo auto)" \
+  && ok "una regla del arnés: el tag dice cuál («Regla cambio-por-respuestas»), no «Jev (regla)»" || bad "regla de Jev: $out $(tag requirements-v2.5 | head -8)"
+# PASO-2
+exit $fail
