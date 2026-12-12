@@ -193,7 +193,7 @@ Cierre propuesto, por capas:
    plugin pequeño en su propio perfil (`encargado/plugin`, `hermes-sdd-encargado`: Hermes no carga en un perfil los plugins
    de otro) le pone en el prompt la foto del proyecto y lo que pasó desde su última sesión (`hsdd_proyectos.py foto-encargado`).
    `encargado/guardia.py` (hook fail-closed, aprobado en el perfil): terminal solo con una lista blanca de lectura,
-   ficheros solo en `wiki/`, sin `execute_code`. Chat: 💬 en el panel (`/chat?profile=sdd-p-X`) o
+   escribir ficheros solo en `wiki/`, leerlos todos menos la clave del notario y `caja-token`, sin `execute_code`. Chat: 💬 en el panel (`/chat?profile=sdd-p-X`) o
    `hermes -p sdd-p-X chat`, o el tema «🧭 proyecto» del chat con el bot (una ruta de `gateway.profile_routes` por
    `thread_id`). El gateway solo lee las rutas al arrancar: al enlazar un tema se le pide que se reinicie cuando quede libre
    (SIGUSR1) y queda una marca en `rutas-pendientes/` que quita el gateway nuevo, al activar el tema.

@@ -1,7 +1,7 @@
 """Los dos secretos del arnés que ningún agente lee: la clave del notario (quien la lee puede firmar) y caja-token.
 
-La usa la guardia del ejecutor (sdd-executor-deny.sh) con las herramientas de Hermes que leen ficheros, read_file y
-search_files: approvals.deny solo ve la terminal, y Hermes protege .env y auth.json,
+La usan la guardia del ejecutor (sdd-executor-deny.sh) y la del encargado (encargado/guardia.py) con las herramientas de
+Hermes que leen ficheros, read_file y search_files: approvals.deny solo ve la terminal, y Hermes protege .env y auth.json,
 no estos dos. Dificulta, no garantiza: otro proceso del mismo usuario puede leerlos (docs/ejecutores.md).
 
   python3 -I secretos.py <estado del arnés> <repos, uno por línea>   (el evento por stdin; escribe la ruta que no se lee)

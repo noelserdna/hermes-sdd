@@ -6,6 +6,8 @@
   preparación (<repo>/.sdd/hermes/preparando, lanzar.sh preparar), también intent/ y requirements/ (la entrada).
 - Sus acciones, solo por encargado.sh y solo con su proyecto: lanzar (en preparación), reintentar <tarjeta>, limpiar y
   apartar; relanzar <N> se permite pidiendo antes la aprobación de la persona ({"action":"approve"}).
+- read_file / search_files: todo menos la clave del notario y caja-token (metodo/hooks/lib/secretos.py, la misma regla
+  que el ejecutor).
 - execute_code: nunca.
 - terminal: lista BLANCA de órdenes de solo lectura, segmento a segmento (; && || |). Sin redirecciones a ficheros,
   sin sustituciones ($( ) ni ``), nada de ~/.hermes salvo el propio arnés. Git del proyecto solo para leer; en el wiki,
@@ -157,6 +159,18 @@ def terminal(c: str, cwd: str) -> None:
             seg.append(t)
 
 
+def secreto(ev: dict) -> str:
+    """La ruta del evento que lleva a la clave del notario o a caja-token, o ""."""
+    aqui = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # sin resolver «actual»: su carpeta es la del estado
+    sys.dont_write_bytecode = True   # un __pycache__ en la instalación haría creer a instalar.sh que cambió
+    sys.path.insert(0, os.path.join(aqui, "metodo", "hooks", "lib"))
+    try:
+        from secretos import lectura_prohibida
+        return lectura_prohibida(ev, os.path.dirname(aqui), [REPO])
+    except Exception:
+        return "una ruta que no se puede comprobar"
+
+
 def main() -> None:
     try:
         ev = json.load(sys.stdin)
@@ -166,6 +180,11 @@ def main() -> None:
     entrada = ev.get("tool_input") or {}
     if herramienta == "execute_code":
         bloquear("sin código suelto")
+    if herramienta in ("read_file", "search_files"):
+        p = secreto(ev)
+        if p:
+            bloquear(f"la clave del notario y el token de la caja no se leen ({p})")
+        sys.exit(0)
     if herramienta in ("write_file", "patch"):
         p = ruta(str(entrada.get("path") or entrada.get("file_path") or ""))
         if dentro(p, os.path.join(WIKI, ".git")) or not (dentro(p, WIKI) or any(dentro(p, d) for d in ENTRADA)):
