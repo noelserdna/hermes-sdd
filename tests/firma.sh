@@ -83,5 +83,30 @@ for a, b in (("Requisitos v1 aprobados por Regla x-y (Regla automática (modo au
     for l in subs: exec(l, e)
     assert e["principal"] == b, e["principal"]
 P
-# PASO-2
+
+# ── 2. «Demo:» del tag: qué demo había y si se abrió antes de decidir ────────────────────────────────────────────────
+# (montana8, FASE-1: puerta con vídeo, «demo:no vista» en el canal y «Demo: none» en el mismo tag)
+FAS='[{"verbo":"ver","etiqueta":"▶ Ver demo","paso":1},{"verbo":"eximo","etiqueta":"🟡","texto":true,"paso":2},{"verbo":"rechazo","etiqueta":"❌","texto":true,"paso":2}]'
+demo_de() { tag "$1" | grep '^Demo:'; }
+repetir() { git tag -d fase-0-accepted >/dev/null 2>&1; git reset -q --hard "$BASE"; }   # la misma FASE, aceptada otra vez
+mkdir -p evidencias/FASE-0; head -c 2000 /dev/urandom > evidencias/FASE-0/FASE-0-demo.mp4; BASE=$(git rev-parse HEAD)
+V='{"demo":"evidencias/FASE-0/FASE-0-demo.mp4"}'
+puerta d1 fase 0 "$FAS" "$V"; out=$(bash "$ROOT/decidir.sh" d1 eximo "lo pruebo yo" 2>&1)
+[ "$(demo_de fase-0-accepted)" = "Demo: evidencias/FASE-0/FASE-0-demo.mp4 (no vista en la puerta)" ] \
+  && ok "demo que nadie abrió: el tag nombra el vídeo y dice que no se vio en la puerta" || bad "no vista: $out · $(demo_de fase-0-accepted)"
+repetir; puerta d2 fase 0 "$FAS" "$V"; bash "$ROOT/decidir.sh" d2 ver >/dev/null 2>&1
+t=$(mktemp); jq '.ver_at -= 40' "$HERMES_SDD_HOME/puertas/d2.json" > "$t" && mv "$t" "$HERMES_SDD_HOME/puertas/d2.json"
+out=$(bash "$ROOT/decidir.sh" d2 eximo "lo pruebo yo" 2>&1)
+demo_de fase-0-accepted | grep -qE '^Demo: evidencias/FASE-0/FASE-0-demo.mp4 \(abierta en la puerta, 4[0-9] s antes de decidir\)$' \
+  && ok "demo abierta: el tag dice cuánto antes de decidir" || bad "vista: $out · $(demo_de fase-0-accepted)"
+repetir; touch evidencias/FASE-0/AC-001.png evidencias/FASE-0/AC-002.png; puerta d3 fase 0 "$FAS" '{"demo":""}'; out=$(bash "$ROOT/decidir.sh" d3 eximo "lo pruebo yo" 2>&1)
+[ "$(demo_de fase-0-accepted)" = "Demo: 2 capturas en evidencias/FASE-0 (no vista en la puerta)" ] \
+  && ok "solo capturas: el tag lo dice" || bad "capturas: $out · $(demo_de fase-0-accepted)"
+# la entrega, con el montaje de todas las FASEs; y sin demo, «none»
+EN='[{"verbo":"ver","etiqueta":"▶ Ver demo","paso":1},{"verbo":"acepto","etiqueta":"✅","paso":2}]'
+puerta d4 entrega "" "$EN" '{"demo":"evidencias/ENTREGA/MONTAJE-ENTREGA.mp4"}'; out=$(bash "$ROOT/decidir.sh" d4 acepto 2>&1)
+[ "$(demo_de entrega-1)" = "Demo: evidencias/ENTREGA/MONTAJE-ENTREGA.mp4 (no vista en la puerta)" ] && ok "entrega: el tag lleva también su demo" || bad "entrega: $out · $(tag entrega-1 | head -12)"
+puerta d5 entrega "" '[{"verbo":"acepto","etiqueta":"✅"}]'; out=$(bash "$ROOT/decidir.sh" d5 acepto 2>&1)
+[ "$(demo_de entrega-2)" = "Demo: none" ] && ok "una puerta sin demo: «Demo: none»" || bad "sin demo: $out · $(demo_de entrega-2)"
+# PASO-3
 exit $fail
