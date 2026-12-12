@@ -13,7 +13,7 @@ un comando `etapa.sh`: lo ejecutas y mueves la tarjeta según su resultado. Nada
    |---|---|
    | `done` | `kanban_complete` con `summary` = el campo `resumen` (y, si hay `puerta`, añade "Puerta abierta: <puerta>") |
    | `failed` | `kanban_block` con `kind="capability"` y `reason` = el campo `reason` |
-   | `scheduled` | `kanban_schedule` con `reason` = "Cuota de Claude agotada" y la hora de `reset_at` si viene |
+   | `scheduled` | `kanban_schedule` con `reason` = el campo `reason` y `until` = el campo `until`, los dos tal cual (si el JSON no trae `until`, sin él) |
    | `busy` | `kanban_block` con `kind="capability"` y `reason` = el campo `reason` |
 
 3. Si la salida no termina en un JSON, `kanban_block` con `kind="capability"` y las últimas líneas como motivo.

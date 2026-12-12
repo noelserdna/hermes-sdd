@@ -25,6 +25,7 @@ chk() {  # chk <qué> <orden que sale 0 si está>
 chk "hermes plugins validate" "hermes plugins validate '$PLUGIN' --json | jq -e '.ok == true'"
 # 2. Opciones de la CLI que no están en la documentación de Hermes
 chk "kanban create --initial-status (puertas como tarjetas bloqueadas)" "hermes kanban create --help | grep -q -- --initial-status"
+chk "kanban schedule --until (una etapa aparcada vuelve sola a su hora)" "hermes kanban schedule --help | grep -q -- --until"
 chk "cron create --monitor-script (vigía del encargado)" "hermes cron create --help | grep -q -- --monitor-script"
 chk "cron edit --monitor-script" "hermes cron edit --help | grep -q -- --monitor-script"
 # 3. Internos que lee el código del plugin (si cambian de nombre, el panel daría 403 o el bucle no sabría dónde corre)

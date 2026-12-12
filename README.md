@@ -390,11 +390,11 @@ en un contenedor o una firma con llave física lo *impiden*.
 | `AVISO: kanban.auto_decompose está activo` | `hermes config set kanban.auto_decompose false` |
 | Las etapas tardan en arrancar (hasta un minuto entre tarjeta y tarjeta) | `hermes config set kanban.dispatch_interval_seconds 10` y `hermes gateway restart` (el instalador lo avisa) |
 | Quieres varias etapas (o tareas de otros tableros) a la vez | El instalador pone `kanban.max_in_progress = 1` si no tiene valor: es un tope **global** de Hermes (también frena tableros que no son del arnés; Hermes no tiene uno por tablero ni por perfil para toda la máquina). Para subirlo: `hermes config set kanban.max_in_progress 4` y `hermes gateway restart`; el instalador respeta un valor puesto a mano. `hermes config unset kanban.max_in_progress` lo quita (Hermes vuelve a su tope por memoria, ninguno en macOS), pero el siguiente `instalar.sh` lo volvería a poner a 1: para no tener tope de verdad, pon un número alto. Con más de 1, las etapas de proyectos distintos corren a la vez (en un mismo proyecto nunca: candado del repo). |
-| Una etapa sale «busy» | Ya hay otra etapa en marcha en ese repo: el arnés nunca ejecuta dos a la vez en el mismo proyecto. Espera a que termine. |
+| Una etapa sale «busy» | Ya hay otra etapa en marcha en ese repo: el arnés nunca ejecuta dos a la vez en el mismo proyecto. Su tarjeta queda aparcada y vuelve sola cada 10 min (hasta 12 veces; después se bloquea y se avisa). |
 | Una puerta queda en «error» (el notario no pudo firmar) | `bash ~/.hermes/hermes-sdd/actual/puerta.sh recuperar <id>`: si ya estaba validada, la firma sigue donde se quedó; si no, se deshace lo que dejó a medias y la puerta vuelve a abrirse. |
 | El kanban perdió una etapa («Kanban execution unknown», «managed worker lost») | El gateway la repite solo (dos veces como mucho con el mismo commit) y te avisa. |
 | Quieres vigilar una prueba sin mirar el tablero | `bash lanzar.sh esperar <repo> [--tag 'entrega-*']`: espera al siguiente evento (etapa terminada, puerta abierta o en error, tag) y lo dice en una línea. |
-| Una etapa sale «scheduled» | Se agotó la cuota de tu suscripción de Claude. Se reanuda sola a la hora de reinicio. |
+| Una etapa sale «scheduled» | Se agotó la cuota de tu suscripción de Claude (o el repo estaba ocupado). La tarjeta lleva la hora a la que vuelve (`until`) y la despierta el kanban. En pausa no hay hora: `/reanudar`. |
 | La demo de una FASE no tiene capturas | Falta el navegador de Playwright en el proyecto: `npx playwright install chromium` (en Linux/WSL, con `--with-deps`). |
 | Windows: `$'\r': command not found`, lentitud, puertas que dejan de llegar… | Ver [docs/windows.md → Problemas frecuentes](docs/windows.md#problemas-frecuentes). |
 

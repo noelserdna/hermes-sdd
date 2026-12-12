@@ -919,6 +919,22 @@ if __name__ == "__main__":   # CLI del notario y de jev.sh
                 if p.get("tarjeta"):
                     print(p["tarjeta"])
             sys.exit(0)
+        if a[:1] == ["vuelta"]:           # vuelta <clave> <tope>|fin: cuenta una vuelta (reintentos.json) e imprime cuál es;
+            clave, tope = a[1], a[2]      # 0 = tope gastado. Al gastarlo, o con «fin», la cuenta se olvida
+            vez = []
+
+            def contar(r):
+                r = r or {}
+                n = 0 if tope == "fin" or r.get(clave, 0) >= int(tope) else r.get(clave, 0) + 1
+                r[clave] = n
+                if not n:
+                    del r[clave]
+                vez.append(n)
+                return r
+
+            actualizar(HOME / "reintentos.json", contar, {})
+            print(vez[0])
+            sys.exit(0)
         if a[:1] == ["decidir"]:          # decidir <puerta> <verbo> <texto> <canal> <id> [prueba-json]: lo que hace un canal
             gid, verbo, texto, canal, ident = a[1:6]
             como = os.environ.get("HERMES_SDD_ACTOR", "")
@@ -959,7 +975,7 @@ if __name__ == "__main__":   # CLI del notario y de jev.sh
         print(e, file=sys.stderr)
         sys.exit(2)
     print("uso: hsdd_nucleo.py permite-jev <puerta.json> <verbo> <p> | modo [<modo> [<tablero>]] | rejuzgar <puerta>\n"
-          "       | slug <nombre> | unica <repo>\n"
+          "       | slug <nombre> | unica <repo> | vuelta <clave> <tope>|fin\n"
           "       | transicion <puerta> <estado> [--desde a,b] [k=v | k:=json | -k]... | superar <repo> <tipo> <fase> <por> [excepto]\n"
           "       | decidir <puerta> <verbo> <texto> <canal> <id> [prueba-json] [segundos|config] | deshacer <puerta> <canal> <id>",
           file=sys.stderr)

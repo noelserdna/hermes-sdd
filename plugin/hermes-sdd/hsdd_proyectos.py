@@ -626,7 +626,7 @@ ESPERA_PUERTA_H = (4, 24)       # una puerta abierta más de esto se menciona (e
 FIRMA_RETRASO_S = 600           # decidida y sin firmar 10 min después de su hora
 LENTA_MIN, LENTA_X = 30, 2      # en marcha más de 30 min y más del doble de su mediana
 LATIDO_MIN = (2, 10, 60)        # el bucle del gateway escribe latido.json cada 5 s: callado más de esto se menciona
-APARCADA_GRACIA_S = 300         # una etapa aparcada por la cuota que sigue así 5 min después de su reinicio
+APARCADA_GRACIA_S = 300         # una etapa aparcada que sigue así 5 min después de su hora
 SIN_DESPACHAR_S = 600           # una tarjeta «ready» que el kanban no toma en 10 min (sin nada en marcha en ningún tablero)
 SIN_LATIDO_MIN = 30             # una etapa «running» sin ninguna señal de vida en el repo durante más de esto
 
@@ -742,11 +742,13 @@ def _vigia_kanban(tab: str, tarjetas: list, e: dict, ahora: float) -> list:
         if tramo:
             out.append(f"GATEWAY CALLADO | hermes-sdd | sin latido desde hace más de {tramo} min: no se publican ni firman puertas")
     estacion = [t for t in tarjetas if t.get("assignee") == "sdd-estacion"]
-    cuota = N.leer(N.HOME / "cuota.json") or {}
-    if not e.get("pausado") and float(cuota.get("reset_at") or 0) + APARCADA_GRACIA_S < ahora:
-        for t in estacion:
-            if t.get("status") == "scheduled":
-                out.append(f"APARCADA SIN REANUDAR | {t.get('title')} ({t['id']}) | la cuota ya se renovó y sigue aparcada")
+    # Aparcada con hora (scheduled_until: la despierta el kanban) y pasada de hora; sin ella, se mira la cuota
+    cuota = float((N.leer(N.HOME / "cuota.json") or {}).get("reset_at") or 0)
+    for t in estacion if not e.get("pausado") else []:
+        hasta = t.get("scheduled_until")
+        if t.get("status") == "scheduled" and float(hasta or cuota) + APARCADA_GRACIA_S < ahora:
+            out.append(f"APARCADA SIN REANUDAR | {t.get('title')} ({t['id']}) | "
+                       + ("ya pasó su hora y sigue aparcada" if hasta else "la cuota ya se renovó y sigue aparcada"))
     # «ready» desde cuándo: el kanban no lo dice; se apunta la primera vez que el vigía la ve así
     f = N.HOME / "vigia" / f"{tab}.json"
     vistas = N.leer(f, {}) or {}

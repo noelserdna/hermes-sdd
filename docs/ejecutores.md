@@ -6,6 +6,9 @@ Un ejecutor hace UNA etapa del método y devuelve una línea JSON con el mismo c
 {"outcome": "done|failed|scheduled|busy", "reason": "…", "run": "…", "session_id": "…", "cost_usd": 0.0, "minutes": 0}
 ```
 
+Un `scheduled` que sabe cuándo se renueva la cuota añade `reset_at` (epoch); `etapa.sh` le pone `until` (ISO8601) y la
+estación lo pasa a `kanban_schedule`: el kanban despierta la tarjeta a esa hora. Sin `reset_at`, dentro de 1 h.
+
 La estación de Hermes (`sdd-estacion`) solo traduce `outcome` a una acción del kanban; nunca interpreta. Qué ejecutor
 hace cada etapa lo decide `.sdd/hermes/hermes-sdd.json` del proyecto:
 

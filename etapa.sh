@@ -22,7 +22,8 @@
 #
 # Si existe .sdd/hermes/feedback/<etapa>[-N].txt (lo deja el notario tras un "cambios"/"rechazo"), se pasa al
 # ejecutor como lo que la persona pidió cambiar.
-# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, resumen, puerta, run, cost_usd, …}.
+# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, resumen, puerta, run, cost_usd, …}; una
+# aparcada (scheduled) lleva además `until`, la hora ISO8601 a la que vuelve (sin ella, la levanta una persona).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDD="$ROOT/metodo/scripts/sdd.mjs"; STATE="$ROOT/metodo/scripts/sdd-state.sh"
@@ -35,6 +36,7 @@ MODELO_PASO=""            # un sub-paso con otro modelo que el de la etapa (vere
 AL_TERMINAR=()            # «origen|destino»: lo consumido se marca solo si la etapa termina bien (un reintento lo vuelve a ver)
 . "$ROOT/lib/candado.sh"; CON_CANDADO=false
 . "$ROOT/lib/comun.sh"   # slug, unica, parcial, gate_entrega
+. "$ROOT/lib/aparcar.sh"   # con_until
 # Ejecutor por etapa: .ejecutores[<etapa>] o, si no, .ejecutor (claude | hermes | replay); el modelo, en .modelos[<etapa>]
 # o, si el proyecto no lo fija, el del perfil de modelos global (sdd.json; por defecto «equilibrado»)
 ejecutor() { jq -r --arg e "$1" '.ejecutores[$e] // .ejecutor // "claude"' .sdd/hermes/hermes-sdd.json 2>/dev/null || echo claude; }
@@ -129,12 +131,29 @@ huerfanos() {  # servidores de este proyecto que dejó una ejecución (vite, el 
 matar_hijos() {  # matar_hijos <pid>: sus descendientes, de las hojas hacia arriba (el ejecutor mata además su grupo)
   local h; for h in $(pgrep -P "$1" 2>/dev/null); do matar_hijos "$h"; kill -TERM "$h" 2>/dev/null; done; return 0
 }
+# Repo ocupado («busy»): con kanban, la tarjeta espera su turno aparcada (10 min) en vez de quedar bloqueada hasta que
+# alguien la mire. Al despertar, Hermes pone a cero sus fallos: el tope de vueltas lo lleva el arnés en reintentos.json
+# (2 h por defecto, lo que dura la etapa más larga); pasado, «busy» como antes y la estación la bloquea.
+BUSY_ESPERA_S=${HERMES_SDD_BUSY_ESPERA_S:-600}; BUSY_VUELTAS=${HERMES_SDD_BUSY_VUELTAS:-12}
+clave_busy() { echo "busy|${BOARD:-$REPO}|$ETAPA|$FASE"; }
+aparcar_ocupada() {  # aparcar_ocupada <json busy>: el resultado que ve la estación
+  local v; v=$(python3 "$NUCLEO_PY" vuelta "$(clave_busy)" "$BUSY_VUELTAS" 2>/dev/null) || v=""
+  case "$v" in
+    ""|*[!0-9]*) printf '%s\n' "$1" ;;   # sin cuenta no se aparca: daría vueltas sin fin
+    0) jq -c --arg n "$BUSY_VUELTAS" '.reason += "; ya esperó \($n) veces su turno"' <<< "$1" ;;
+    *) con_until "$(jq -c --arg v "$v" --arg n "$BUSY_VUELTAS" '.outcome = "scheduled" | .motivo = "ocupado" | .reason += "; espera su turno (\($v) de \($n))"' <<< "$1")" "$BUSY_ESPERA_S" ;;
+  esac
+}
 fin() {  # fin <json-del-ejecutor-o-propio> [resumen] [puerta]
   huerfanos
+  # Aparcada sin hora (la caja y la de GitHub no leen cuándo se renueva la cuota): dentro de 1 h
+  [ "$(echo "$1" | jq -r .outcome 2>/dev/null)" = scheduled ] && set -- "$(con_until "$1")" "${@:2}"
   if [ "$(echo "$1" | jq -r .outcome 2>/dev/null)" = done ]; then   # lo consumido se da por aplicado ahora, no antes
     local par; for par in ${AL_TERMINAR[@]+"${AL_TERMINAR[@]}"}; do [ -e "${par%%|*}" ] && mv "${par%%|*}" "${par#*|}"; done
   fi
   registrar_etapa "$1" "${2:-}" "${3:-}"
+  # (en etapas.jsonl consta como «busy»: no llegó a ejecutarse)
+  if [ "$(echo "$1" | jq -r .outcome 2>/dev/null)" = busy ] && [ -z "${HERMES_SDD_SIN_KANBAN:-}" ]; then set -- "$(aparcar_ocupada "$1")" "${@:2}"; fi
   # Una etapa que termina mal sin otra puerta abre la puerta «fallo» (motivo, 🔁 Reintentar, ⏹ Dejarla parada): antes la
   # tarjeta quedaba bloqueada sin puerta ni aviso en el canal que se usa, y solo salía con un desbloqueo a mano (montana2:
   # 5, montana3: 3, montana5: 3). Con kanban: sin él no hay tramo que reintentar.
@@ -179,7 +198,7 @@ trap al_salir EXIT
 HOME_SDD=${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}
 BOARD=$(slug "$(basename "$REPO")")   # lib/comun.sh: el mismo nombre que da el plugin
 if [ -f "$HOME_SDD/pausa/_todo" ] || [ -f "$HOME_SDD/pausa/$BOARD" ]; then
-  fin '{"outcome":"scheduled","reason":"proyecto en pausa: /reanudar para seguir"}'
+  fin '{"outcome":"scheduled","motivo":"pausa","reason":"proyecto en pausa: /reanudar para seguir"}'
 fi
 if [ "$EJEC" = claude ] && [ -f "$HOME_SDD/cuota.json" ]; then
   R=$(jq -r '.reset_at // 0' "$HOME_SDD/cuota.json")
@@ -196,6 +215,7 @@ until candado_tomar "$REPO" etapa "$ETAPA${FASE:+-$FASE}"; do
   fin "$(jq -nc --arg r "ya hay una ejecución viva en este repo ($CANDADO_OTRO)" '{outcome:"busy", reason:$r}')"
 done
 CON_CANDADO=true; export SDD_CANDADO_PID=$$   # los ejecutores que lance usan este candado
+grep -qsF "$(clave_busy)" "$HOME_SDD/reintentos.json" && python3 "$NUCLEO_PY" vuelta "$(clave_busy)" fin >/dev/null 2>&1   # ya le tocó
 huerfanos   # restos de una etapa anterior (antes de empezar)
 # El estado del arnés no se versiona en el proyecto: si un agente reescribió .gitignore y quitó sus líneas (taller3:
 # el implementador lo dejó sin .sdd/, pipeline-state.json ni evidencias/), se vuelven a poner, a la vista, antes de

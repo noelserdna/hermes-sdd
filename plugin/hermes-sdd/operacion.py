@@ -34,7 +34,7 @@ async def _resumen_proyecto(board: str, repo: str) -> str:
     if e["paradas"]:
         lineas.append(f"  ⚠️ Parado en: {', '.join(t['titulo'] or '' for t in e['paradas'])}")
     if e["aparcadas"]:
-        lineas.append(f"  ⏳ {P._plural(e['aparcadas'], 'paso espera', 'pasos esperan')} a que se renueve la cuota de Claude")
+        lineas.append(f"  ⏳ {P._plural(e['aparcadas'], 'paso aparcado hasta', 'pasos aparcados hasta')} su hora (la cuota de Claude, o que acabe otra etapa)")
     if not (e["puertas"] or e["trabajando"] or e["paradas"] or e["aparcadas"]):
         lineas.append("  ✅ Entregado" if e["entregado"] else "  💤 Sin nada en marcha")
     lineas.append(f"  {P._plural(e['pasos_hechos'], 'paso hecho', 'pasos hechos')} · {e['coste_usd']} $ gastados")

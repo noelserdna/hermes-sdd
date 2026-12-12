@@ -10,7 +10,7 @@
 #
 #   executors/claude.sh <repo> <nombre> <prompt> [modelo]
 #
-# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, run, session_id, cost_usd, minutes, reset_at}
+# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, run, session_id, cost_usd, minutes, reset_at, until}
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO=$(cd "$1" && pwd); NOMBRE=$2; PROMPT=$3; MODELO=${4:-}
@@ -18,16 +18,18 @@ RUN="$(date +%Y%m%d-%H%M%S)-$NOMBRE"
 DIR="$REPO/.sdd/hermes"; LOCK="$DIR/lock"; mkdir -p "$DIR/runs"
 OUT="$DIR/runs/$RUN.json"; ERR="$DIR/runs/$RUN.err"
 
+. "$ROOT/lib/aparcar.sh"   # con_until
 salir() {  # salir <outcome> <reason> [extra-json]
   local x=${3:-}; [ -n "$x" ] || x='{}'
   if [ "$1" = scheduled ]; then   # cuota agotada: todos los proyectos esperan hasta el reinicio (o 1 h si no se sabe)
     local r; r=$(echo "$x" | jq -r '.reset_at // empty'); [ -n "$r" ] || r=$(( $(date +%s) + 3600 ))
     mkdir -p "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}"
     jq -n --arg r "$r" --arg m "$(echo "$x" | jq -r '.motivo // "cuota"')" '{reset_at: ($r|tonumber), motivo: $m}' > "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/cuota.json"
+    x=$(jq -c --arg r "$r" '. + {reset_at: $r}' <<< "$x")
   fi
   [ -s "${VF:-}" ] && VERSIONES=$(jq -c --arg c "$(head -1 "$VF")" '. + {claude_code: $c}' <<< "${VERSIONES:-}" 2>/dev/null || echo "${VERSIONES:-}")
   local v=${VERSIONES:-}; jq -e 'type == "object"' <<< "$v" >/dev/null 2>&1 || v='{}'   # con qué se hizo (va a etapas.jsonl)
-  jq -nc --arg o "$1" --arg r "$2" --arg run "$RUN" --argjson x "$x" --argjson v "$v" '{outcome:$o, reason:$r, run:$run} + $x + (if $v == {} then {} else {versiones:$v} end)'
+  con_until "$(jq -nc --arg o "$1" --arg r "$2" --arg run "$RUN" --argjson x "$x" --argjson v "$v" '{outcome:$o, reason:$r, run:$run} + $x + (if $v == {} then {} else {versiones:$v} end)')"
   exit 0
 }
 

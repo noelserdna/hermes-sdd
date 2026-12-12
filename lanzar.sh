@@ -94,7 +94,7 @@ con_huecos() {  # ¿quedan tareas [PLAN GAP] sin hacer en la FASE N? (sus pregun
 }
 viejas_de_fase() {  # archiva las tarjetas paradas o en espera de la FASE N (huecos, implementar, aceptar): se rehace
   local l; l=$("${K[@]}" list --json 2>/dev/null) || return 0   # sin tablero legible no se archiva nada
-  printf '%s' "$l" | jq -r --arg n "$1" '.[]? | select(.assignee == "sdd-estacion" and (.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready"))
+  printf '%s' "$l" | jq -r --arg n "$1" '.[]? | select(.assignee == "sdd-estacion" and (.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready" or .status == "scheduled"))
     | select((.body // "") | test("etapa\\.sh \\S+ (huecos|implementar|aceptar) " + $n + "$")) | .id' 2>/dev/null | while read -r id; do
     "${K[@]}" comment "$id" "Obsoleta: la FASE-$1 se vuelve a lanzar con tarjetas nuevas." >/dev/null 2>&1 || true
     "${K[@]}" archive "$id" >/dev/null 2>&1 || true
@@ -239,7 +239,7 @@ mantener() {  # el mantenimiento en curso (.sdd/hermes/mantenimiento/en-curso.tx
   local t l
   # las tarjetas de un mantenimiento anterior paradas o en espera (y su cierre) quedan obsoletas
   if l=$("${K[@]}" list --json 2>/dev/null); then
-    printf '%s' "$l" | jq -r '.[]? | select(.assignee == "sdd-estacion" and (.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready"))
+    printf '%s' "$l" | jq -r '.[]? | select(.assignee == "sdd-estacion" and (.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready" or .status == "scheduled"))
       | select((.body // "") | test("etapa\\.sh \\S+ (mantener|cierre)$")) | .id' 2>/dev/null | while read -r id; do
       "${K[@]}" comment "$id" "Obsoleta: el mantenimiento se vuelve a lanzar con tarjetas nuevas." >/dev/null 2>&1 || true
       "${K[@]}" archive "$id" >/dev/null 2>&1 || true
@@ -510,7 +510,7 @@ case "$CMD" in
     "${K[@]}" list --json 2>/dev/null | jq -r '
       [.[] | select(.assignee == "sdd-estacion") | . + {etapa: ((.body // "") | capture("etapa\\.sh (?<e>.+)$").e // "")}
            | select(.etapa != "")] as $ts
-      | $ts[] | select(.status == "blocked" or .status == "todo") as $b
+      | $ts[] | select(.status == "blocked" or .status == "todo" or .status == "scheduled") as $b
       | ($ts | map(select(.etapa == $b.etapa and .created_at > $b.created_at and (.status == "done" or .status == "running")))
              | sort_by(.created_at) | last) as $n
       | select($n != null) | "\($b.id) \($n.id) \($n.title)"' | while read -r viejo nuevo titulo; do
@@ -533,7 +533,7 @@ case "$CMD" in
     # dos a la vez chocan en el candado del repo (club, FASE-3: la vieja se reintentó sola y la nueva quedó «ocupada»)
     # (la de --de no cuenta: es la que se sustituye, aunque siga «running» porque su ejecución aún vive)
     if "${K[@]}" list --json 2>/dev/null | jq -e --arg e "etapa.sh $REPO $ETAPA${FASE:+ $FASE}" --arg de "$DE" \
-        'any(.[]?; .id != $de and (.status == "running" or .status == "ready" or .status == "todo") and ((.body // "") | endswith($e)))' >/dev/null; then
+        'any(.[]?; .id != $de and (.status == "running" or .status == "ready" or .status == "todo" or .status == "scheduled") and ((.body // "") | endswith($e)))' >/dev/null; then
       echo "ya hay una tarjeta de $ETAPA${FASE:+ $FASE} en marcha o en cola: no se duplica" >&2; exit 1
     fi
     # --de: si la ejecución de la vieja sigue viva (su etapa.sh con el candado, esperando a la caja), se para antes; si
