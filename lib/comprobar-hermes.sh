@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ¿Sigue el Hermes instalado ofreciendo lo que el plugin usa sin ser API pública? Hermes publica a menudo (de 0.21.6 a
 # 0.23.1 en un mes) y estas piezas pueden cambiar sin aviso: al actualizar, esto lo dice antes de que falle una puerta.
-# Lo corren instalar.sh (aviso) y la batería (tests/hermes-interno.sh). Sale 1 si algo falta; sin Hermes, 0 («no se
+# Lo corren instalar.sh (aviso, en cada instalación) y la batería (tests/hermes-interno.sh). Sale 1 si algo falta; sin Hermes, 0 («no se
 # sabe»). Las líneas AVISO son cosas que mirar y no cambian la salida.
 #
 #   lib/comprobar-hermes.sh [--plugin <dir>]
@@ -21,6 +21,12 @@ mal=0
 chk() {  # chk <qué> <orden que sale 0 si está>
   if eval "$2" >/dev/null 2>&1; then echo "ok    $1"; else echo "FALTA $1"; mal=1; fi
 }
+# 0. La versión: otra que la probada no es un fallo, pero hay que saberlo (un «hermes update» la cambia). El commit, porque
+#    el canal main de Hermes lleva el mismo número que la última versión publicada
+v=$(hermes --version 2>/dev/null | head -1)
+vn=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' <<< "$v" | head -1); vc=$(sed -nE 's/.*local ([0-9a-f]{7,40}).*/\1/p' <<< "$v")
+if [ "$vn" = "$HERMES_PROBADA" ] && { [ -z "$vc" ] || [ "${HERMES_PROBADA_COMMIT#"$vc"}" != "$HERMES_PROBADA_COMMIT" ]; }; then echo "ok    Hermes $vn, la versión probada"
+else echo "AVISO Hermes ${vn:-de versión desconocida}${vc:+ ($vc)} no es la probada con el arnés ($HERMES_PROBADA, ${HERMES_PROBADA_COMMIT:0:12}): pasa bash tests/todo.sh antes de fiarte"; fi
 # 1. El manifiesto y la carga del plugin, como los valida Hermes
 chk "hermes plugins validate" "hermes plugins validate '$PLUGIN' --json | jq -e '.ok == true'"
 # 2. Opciones de la CLI que no están en la documentación de Hermes
