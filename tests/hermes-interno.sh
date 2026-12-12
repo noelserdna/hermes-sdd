@@ -37,6 +37,12 @@ echo "$o" | grep -q '^AVISO.*sdd-estacion.*mobile_device' && echo "$o" | grep -q
   && ok "la estación con herramientas o plugins de más: lo avisa" || bad "estación con mobile_device: $(echo "$o" | grep AVISO)"
 o=$(con_perfiles '.perfiles["sdd-estacion"] = {plugins: {enabled: ["google"]}, agent: {disabled_toolsets: ["mobile_device", "a2a", "todo"]}}')
 echo "$o" | grep -q '^AVISO.*sdd-estacion' && bad "avisa de una estación blindada: $o" || { echo "$o" | grep -q '^ok.*sdd-estacion' && ok "la estación blindada (solo terminal): sin aviso" || bad "no mira la estación: $o"; }
+# PL-4: un interruptor de Hermes Desktop apaga el plugin entero (pestaña y mitad agente) en el perfil seleccionado. Si es
+# el perfil por defecto, se quedan sin correr las puertas, la firma y Jev
+o=$(con_perfiles '.global = {plugins: {enabled: ["google"], disabled: ["hermes-sdd"]}} | .perfiles = {}')
+echo "$o" | grep -q '^AVISO.*hermes-sdd.*no está activo' && ok "hermes-sdd apagado en el perfil por defecto: lo avisa" || bad "hermes-sdd apagado: $(echo "$o" | grep -v FALTA)"
+o=$(con_perfiles '.global = {plugins: {enabled: ["google", "hermes-sdd"], disabled: []}} | .perfiles = {}')
+echo "$o" | grep -q '^AVISO' && bad "avisa con el plugin activo: $o" || { echo "$o" | grep -q '^ok.*hermes-sdd' && ok "hermes-sdd activo: sin aviso" || bad "no mira si hermes-sdd está activo"; }
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")

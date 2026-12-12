@@ -127,6 +127,36 @@ async def vigia():
     ok(json.loads((HOME / "alertas.json").read_text())["proyectos"] == {}, "recuperada, desaparece del panel")
 asyncio.run(vigia())
 
+# 5b. PL-4: hermes-sdd apagado en el perfil por defecto con el gateway en marcha (un clic en Hermes Desktop): el bucle que
+#     aún corre lo dice por Telegram, una vez; si se vuelve a apagar, otra
+async def plugin_apagado():
+    v = cargar("hsdd_pl4"); enviados = []; activo = [True]; pedidas = []
+    class Bot:
+        async def send_message(s, chat_id, text, **k):
+            if "plugin" in text: enviados.append(text)   # (el resumen programado también sale por aquí)
+    async def cli(*a, **k):
+        pedidas.append(a)
+        if a[:5] != ("hermes", "-p", "default", "config", "get"):
+            return "[]"
+        if activo[0] is None:
+            raise RuntimeError("hermes no responde")
+        return json.dumps({"enabled": ["google"] + (["hermes-sdd"] if activo[0] else []), "disabled": []})
+    v._cli = cli
+    async def vuelta(a):
+        activo[0] = a; v._RT["plugin_visto"] = 0.0
+        await v._vigia(Bot())
+        return len(enviados)
+    ok(await vuelta(True) == 0, "plugin activo: el vigía no dice nada")
+    n = await vuelta(False)
+    ok(n == 1 and "hermes plugins enable hermes-sdd" in enviados[0], f"plugin apagado: avisa por Telegram y dice cómo encenderlo ({n})")
+    ok(await vuelta(False) == n == 1, "sigue apagado: no lo repite")
+    ok(await vuelta(None) == n == 1, "si Hermes no responde, no se inventa nada")
+    await vuelta(True)
+    ok(await vuelta(False) == 2, "encendido y apagado otra vez: avisa de nuevo")
+    antes = len(pedidas); await v._vigia(Bot())
+    ok(antes > 0 and not [a for a in pedidas[antes:] if "plugins" in a], "no lo pregunta en cada vuelta (cada 5 min)")
+asyncio.run(plugin_apagado())
+
 # 6. Jev con un estado demasiado grande (material-montana: «HTTP 400 max_tokens_exceeded» y la puerta sin juicio): se
 #    vuelve a preguntar con menos contexto
 async def jev_grande():

@@ -108,4 +108,23 @@ echo "$o" | grep -q "^PUERTA PARA TI | Aceptar FASE-2 (g8) | se modificaron test
 jq '.jev.decide = true | .jev.choice = "acepto"' "$HERMES_SDD_HOME/puertas/g8.json" > "$T/g" && mv "$T/g" "$HERMES_SDD_HOME/puertas/g8.json"
 o=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_proyectos.py" vigia "$R"); echo "$o" | grep -q "PUERTA PARA TI" && bad "vigía: la firma Jev y aun así «para ti»" || ok "vigía: puerta que firma Jev, no se menciona"
 rm -f "$HERMES_SDD_HOME/puertas/g8.json"
+# 10. PL-4: el plugin apagado en el perfil por defecto (un clic en Hermes Desktop). El vigía del encargado es un cron de su
+#    perfil y corre aunque el plugin no: es quien puede decirlo. Pregunta por el perfil por defecto, no por el suyo
+cp "$T/bin/hermes" "$T/bin/hermes-tablero"
+cat > "$T/bin/hermes" <<H
+#!/usr/bin/env bash
+case "\$*" in
+  "-p default config get plugins --json") cat "$T/plugins.json" ;;
+  "config get plugins"*) echo '{"enabled": ["google"], "disabled": []}' ;;
+  *) exec "$T/bin/hermes-tablero" "\$@" ;;
+esac
+H
+chmod +x "$T/bin/hermes"
+echo '{"enabled": ["google"], "disabled": ["hermes-sdd"]}' > "$T/plugins.json"
+o=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_proyectos.py" vigia "$R")
+echo "$o" | grep -q "^PLUGIN APAGADO | hermes-sdd | " && ok "vigía: hermes-sdd apagado en el perfil por defecto" || bad "vigía con el plugin apagado: $o"
+echo '{"enabled": ["google", "hermes-sdd"], "disabled": []}' > "$T/plugins.json"
+o=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_proyectos.py" vigia "$R"); echo "$o" | grep -q "PLUGIN APAGADO" && bad "vigía: avisa con el plugin activo" || ok "con el plugin activo, nada que decir"
+: > "$T/plugins.json"
+o=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_proyectos.py" vigia "$R"); echo "$o" | grep -q "PLUGIN APAGADO" && bad "vigía: avisa sin saberlo" || ok "si Hermes no responde, no se inventa el aviso"
 exit $fail
