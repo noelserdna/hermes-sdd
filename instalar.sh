@@ -250,7 +250,7 @@ if [ -s "$HOME_SDD/encargados.json" ]; then
   for r in $(jq -r '.[]' "$HOME_SDD/encargados.json"); do
     # sin «| head -1»: cerrar la tubería pronto mataba crear (SIGPIPE) y, con pipefail + set -e, el instalador entero
     [ -d "$r" ] || continue
-    if salida=$(bash "$DEST/encargado.sh" crear "$r" 2>&1); then echo "· ${salida%%$'\n'*}"
+    if salida=$(bash "$DEST/encargado.sh" crear "$r" 2>&1); then sed -nE -e 's/^Encargado de /· &/p' -e '/: plugin .* desactivado|^  AVISO/p' <<< "$salida"
     else echo "  AVISO: no se pudo poner al día el encargado de $r: ${salida##*$'\n'}"; fi
   done
 fi
