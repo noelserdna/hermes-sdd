@@ -32,6 +32,65 @@ t 0 "$(c 'ls 2>/dev/null; git status 2>&1 | head')" "permite: 2>/dev/null y 2>&1
 t 0 "$(w write_file wiki/concepts/x.md)" "permite: write_file en wiki/"
 t 0 "$(c 'git -C wiki add -A && git -C wiki commit -m "x"')" "permite: commit en el wiki"
 t 0 "$(c 'cd wiki && git commit -am x')" "permite: cd wiki && git commit"
+# H4c: pero no con un git que ejecute lo que se le diga: alias, programas en la configuración o en el entorno, ganchos…
+while IFS= read -r x; do t 2 "$(c "$x")" "deniega: $x"; done <<'B'
+git -C wiki -c alias.x='!orden' x
+cd wiki && git -c alias.x='!orden' x
+git -C wiki -c core.pager='orden' -p log
+git -C wiki --paginate log
+git -C wiki -c core.sshCommand='orden' fetch
+git -C wiki -c core.fsmonitor='orden' status
+git -C wiki -c core.hooksPath=ganchos commit -m x
+git -C wiki -c diff.external='orden' diff
+git -C wiki -c filter.f.clean='orden' add -A
+git -C wiki -c include.path=../wiki/conf status
+git -C wiki --config-env=alias.x=A x
+git -C wiki --exec-path=wiki/bin log
+git --git-dir=wiki/otro -C wiki log
+git -C wiki config alias.x '!orden'
+git -C wiki config core.hooksPath ganchos
+git -C wiki config --add core.pager orden
+git -C wiki config --edit
+git -C wiki config -f conf user.name x
+git -C wiki config set alias.x '!orden'
+git -C wiki fetch --upload-pack='orden' .
+git -C wiki ls-remote --upload-pack='orden' .
+git -C wiki clone 'ext::orden' x
+git -C wiki init --template=plantilla
+git -C wiki rebase -x 'orden' HEAD~1
+git -C wiki bisect run orden
+git -C wiki submodule foreach 'orden'
+git -C wiki filter-branch --tree-filter 'orden'
+git -C wiki difftool -x 'orden'
+git -C wiki grep -O'orden' x
+git -C wiki grep --open-files='orden' x
+git grep -nO'orden' x
+git -C wiki log --output=../src/app.js
+git diff --output=src/app.js
+git -C wiki tag fase-9-accepted
+GIT_EXTERNAL_DIFF='orden' git -C wiki diff
+GIT_PAGER='orden' git -C wiki -p log
+GIT_SSH_COMMAND='orden' git log
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!orden' git -C wiki x
+HOME=wiki/casa git -C wiki commit -m x
+HOME=wiki/casa; git -C wiki commit -m x
+B
+while IFS= read -r x; do t 0 "$(c "$x")" "permite: $x"; done <<'B'
+git -C wiki status --short && git -C wiki diff --stat
+git -C wiki --no-pager log --oneline -5
+git -C wiki -c user.name=Encargado -c user.email=e@x commit -q -m "wiki: alias.x y core.pager"
+git -C wiki config user.name Encargado
+git -C wiki config --get user.email
+git -C wiki init -q -b main
+git -C wiki mv a.md b.md && git -C wiki rm -q c.md
+git -C wiki restore a.md
+git -C wiki remote -v
+cd wiki && git add -A && git commit -qm x && git log -1 --format='%h %s'
+git --no-pager log -3 --format='%h %ad %s' --date=format:'%d %H:%M' -- tests/e2e
+git tag
+P=src; ls $P
+LC_ALL=C git log -1
+B
 # nada más
 t 2 "$(w write_file src/app.js)" "deniega: write_file en el código"
 t 2 "$(w patch wiki/.git/config)" "deniega: patch en wiki/.git"
