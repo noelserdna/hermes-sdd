@@ -345,8 +345,53 @@ async def cerrojos():
     ok(m._reintento_reservar("x|implementar|2|h") == 2, "un reintento que no llegó a lanzarse se devuelve")
     (HOME / "reintentos.json").unlink()
 
+async def sin_mensaje():
+    # CA-2: en un chat privado con temas, Telegram puede mandar el toque sin `message` (Hermes 1.0.2,
+    # plugins/platforms/telegram/dm_topic_callbacks.py). El plugin leía q.message sin mirar: AttributeError, y la puerta
+    # se quedaba esperando sin decir nada. Se toma el mensaje guardado de la puerta o, si no, el chat de quien pulsa.
+    from telegram import CallbackQuery, User
+    b = Bot(); c = NS(bot=b); destinos = []
+    def apunta(nombre):
+        real = getattr(b, nombre)
+        async def f(chat_id, **k):
+            destinos.append((nombre, chat_id)); return await real(chat_id=chat_id, **k)
+        setattr(b, nombre, f)
+    for n in ("send_message", "send_media_group"): apunta(n)
+    async def pulsa(dato, uid=111):
+        # un CallbackQuery de verdad, sin message: así lo entrega python-telegram-bot
+        q = CallbackQuery(id="cb9", from_user=User(id=uid, first_name="u", is_bot=False, username="u"), chat_instance="1", data=dato)
+        r = []
+        class Q:
+            respuestas = r
+            def __getattr__(s, k): return getattr(q, k)
+            async def answer(s, text=None, show_alert=False): r.append(text)
+        try:
+            await m._on_boton(NS(callback_query=Q()), c); return "", r
+        except Exception as e:
+            return f"{type(e).__name__}: {e}", r
+    def pon(gid, **extra):
+        (R / f".sdd/hermes/decisiones/{gid}.json").unlink(missing_ok=True)
+        (HOME / f"puertas/{gid}.json").write_text(json.dumps({**puerta, "id": gid, "estado": "abierta", "ver_at": None,
+            "telegram": [{"chat": 222, "msg": 41}, {"chat": 111, "msg": 42}], **extra}))
+    lee = lambda gid: json.loads((HOME / f"puertas/{gid}.json").read_text())
+    pon("m_1"); e, _ = await pulsa("g:ver:m_1")
+    ok(not e and ("send_media_group", 111) in destinos and lee("m_1").get("ver_at"),
+       f"toque sin mensaje, Ver demo: llega al chat de quien pulsa y cuenta como vista ({e or destinos})")
+    e, r = await pulsa("g:acepto:m_1")
+    d = R / ".sdd/hermes/decisiones/m_1.json"; d = json.loads(d.read_text()) if d.exists() else {}
+    ok(not e and lee("m_1")["estado"] == "decidida" and d.get("prueba", {}).get("msg") == "42" and d["prueba"]["cb"] == "cb9",
+       f"toque sin mensaje, Aceptar: decide, con el mensaje guardado como prueba ({e or d.get('prueba')})")
+    pon("m_2", ver_at=time.time()); destinos.clear(); e, _ = await pulsa("g:rechazo:m_2")
+    ok(not e and destinos == [("send_message", 111)] and any(v[0] == "m_2" for v in m._pendientes().values()),
+       f"toque sin mensaje, Rechazar: pide el motivo a quien pulsa ({e or destinos})")
+    pon("m_3", ver_at=time.time(), telegram=[{"chat": 222, "msg": 41}, {"chat": 333, "msg": 43}]); destinos.clear()
+    e, _ = await pulsa("g:rechazo:m_3")
+    ok(not e and destinos == [("send_message", 111)], f"y si la puerta no guarda su chat, a quien pulsa, no a otra persona ({e or destinos})")
+    for g in ("m_1", "m_2", "m_3"): (HOME / f"puertas/{g}.json").unlink()
+    (HOME / "pendientes.json").unlink(missing_ok=True)
+
 async def todo():
-    await main(); await formulario_y_operacion(); await jev(); await superada(); await firmada_fuera()
+    await main(); await sin_mensaje(); await formulario_y_operacion(); await jev(); await superada(); await firmada_fuera()
     await reintentos(); await puerta_rota(); await cerrojos()
 
 asyncio.run(todo()); sys.exit(1 if fallos else 0)
