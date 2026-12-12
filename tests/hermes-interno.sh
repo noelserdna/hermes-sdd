@@ -43,6 +43,13 @@ o=$(con_perfiles '.global = {plugins: {enabled: ["google"], disabled: ["hermes-s
 echo "$o" | grep -q '^AVISO.*hermes-sdd.*no está activo' && ok "hermes-sdd apagado en el perfil por defecto: lo avisa" || bad "hermes-sdd apagado: $(echo "$o" | grep -v FALTA)"
 o=$(con_perfiles '.global = {plugins: {enabled: ["google", "hermes-sdd"], disabled: []}} | .perfiles = {}')
 echo "$o" | grep -q '^AVISO' && bad "avisa con el plugin activo: $o" || { echo "$o" | grep -q '^ok.*hermes-sdd' && ok "hermes-sdd activo: sin aviso" || bad "no mira si hermes-sdd está activo"; }
+# SE-6: la versión instalada, frente a la probada. También el mismo número con otro commit (el canal main de Hermes)
+o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*probada' && bad "avisa con la versión probada: $o" || { echo "$o" | grep -q '^ok.*v1\.0\.2' && ok "la versión probada: sin aviso" || bad "no mira la versión"; }
+mkdir -p "$T/f"; echo "Hermes Agent v1.1.0 (2026.12.1) · stable · local 0123456789ab" > "$T/f/version"
+o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*v1\.1\.0.*no es la probada.*v1\.0\.2' && ok "otra versión de Hermes: lo avisa" || bad "otra versión: $(echo "$o" | grep AVISO)"
+echo "Hermes Agent v1.0.2 (2026.9.24) · main · local 0123456789ab" > "$T/f/version"
+o=$(con_perfiles .); echo "$o" | grep -q '^AVISO.*0123456789ab.*no es la probada.*750c82d8' && ok "la misma versión en otro commit: lo avisa" || bad "otro commit: $(echo "$o" | grep AVISO)"
+rm -f "$T/f/version"
 # la versión probada (la que instala el CI) es la que corre en producción, leída de hermes-win (banco/produccion)
 P="$ROOT/tests/fixtures/banco/produccion/hermes-win.txt"
 read -r pv pc < <(grep -E '^v[0-9]' "$P")

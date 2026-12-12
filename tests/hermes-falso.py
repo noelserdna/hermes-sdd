@@ -22,7 +22,13 @@ def nodo():
     return conf["global"] if perfil is None else conf["perfiles"].setdefault(perfil, {})
 def guardar():
     json.dump(conf, open(f"{T}/conf.json", "w"))
-if a[:2] == ["profile", "list"]:
+if a == ["--version"]:   # $FALSO/version: otra versión (un «hermes update»)
+    print(open(f"{T}/version").read().strip() if os.path.exists(f"{T}/version") else "Hermes Agent v1.0.2 (2026.9.24) · stable · local 750c82d8c6ea")
+elif a[:2] == ["plugins", "validate"]:
+    print('{"ok": true}')
+elif a[-1:] == ["--help"]:
+    print("--initial-status --until --monitor-script")
+elif a[:2] == ["profile", "list"]:
     print("\n".join(conf["perfiles"]))
 elif a[:2] == ["profile", "create"]:
     conf["perfiles"][a[2]] = {"plugins": {"enabled": real(a[2])["plugins_enabled"], "disabled": []}} if REALES else {}; os.makedirs(f"{os.environ['HOME']}/.hermes/profiles/{a[2]}", exist_ok=True); guardar()

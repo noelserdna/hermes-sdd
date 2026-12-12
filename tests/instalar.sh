@@ -65,6 +65,16 @@ for p in sdd-estacion sdd-ejecutor; do v=$(blindado $p); [ -z "$v" ] && ok "$p, 
 : > "$T/log"; bash "$ROOT/instalar.sh" >/dev/null 2>&1
 grep -q "plugins disable\|config set" "$T/log" && bad "ya blindado, vuelve a escribir: $(grep "plugins disable\|config set" "$T/log")" || ok "ya blindado, no se escribe nada"
 
+# 2c. SE-6: tras un «hermes update» el arnés no cambia, pero lo que usa de Hermes puede haber cambiado: se comprueba en
+#     cada instalación, y se dice si la versión no es la probada
+o=$(bash "$ROOT/instalar.sh" 2>&1)
+echo "$o" | grep -q "Nada nuevo que cargar" && ! echo "$o" | grep -qi "este Hermes\|no es la probada" && ok "el Hermes probado: reinstalar no avisa de nada" || bad "avisa con el Hermes probado: $o"
+echo "Hermes Agent v1.1.0 (2026.12.1) · stable · local 0123456789ab" > "$T/version"
+o=$(bash "$ROOT/instalar.sh" 2>&1)
+echo "$o" | grep -q "Nada nuevo que cargar" && echo "$o" | grep -q "v1\.1\.0.*no es la probada.*v1\.0\.2" \
+  && ok "un Hermes actualizado, con el mismo arnés: lo avisa" || bad "Hermes actualizado sin aviso: $o"
+rm -f "$T/version"
+
 # 3. con trabajo en marcha no instala: una tarjeta de la estación en marcha, o una puerta decidida
 jq '.tareas.demo = [{"id":"t_1","title":"Implementar FASE-0","status":"running","assignee":"sdd-estacion"}]' "$T/kanban.json" > "$T/k" && mv "$T/k" "$T/kanban.json"
 : > "$T/log"; o=$(bash "$ROOT/instalar.sh" 2>&1) && bad "instala con una etapa en marcha" || {
