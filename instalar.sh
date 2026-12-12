@@ -164,26 +164,10 @@ if ! diff -rq -x __pycache__ "$DEST/plugin/hermes-sdd" "$HH/plugins/hermes-sdd" 
 fi
 hermes plugins enable hermes-sdd >/dev/null 2>&1 || echo "  AVISO: activa el plugin con: hermes plugins enable hermes-sdd"
 
-# ── Ajustes: solo se escriben si cambian (cada escritura hace que Hermes reescanee) ───────────────────────────────────
+# ── Ajustes: solo se escriben si cambian (poner y fichero, de lib/comun.sh, que suman en CAMBIOS) ─────────────────────
+ROOT="$DEST"; . "$DEST/lib/comun.sh"
 CAMBIOS=0
-poner() {  # poner <perfil|-> <clave> <valor>: config set solo si el valor actual es otro (JSON o texto)
-  local pf=() actual
-  [ "$1" != - ] && pf=(-p "$1")
-  actual=$(hermes ${pf[@]+"${pf[@]}"} config get "$2" --json 2>/dev/null | tail -1 || true)
-  if jq . <<< "$3" >/dev/null 2>&1 && jq . <<< "$actual" >/dev/null 2>&1; then
-    [ "$(jq -cS . <<< "$actual")" = "$(jq -cS . <<< "$3")" ] && return 0
-  else
-    [ "$(jq -r 'if type == "string" then . else tostring end' <<< "$actual" 2>/dev/null || echo "$actual")" = "$3" ] && return 0
-  fi
-  hermes ${pf[@]+"${pf[@]}"} config set "$2" "$3" >/dev/null
-  CAMBIOS=$((CAMBIOS + 1))
-}
-fichero() {  # fichero <destino> [modo]: escribe stdin en <destino> solo si cambia
-  local t; t=$(mktemp); cat > "$t"
-  if cmp -s "$t" "$1"; then rm -f "$t"; else mv "$t" "$1"; CAMBIOS=$((CAMBIOS + 1)); fi
-  [ -n "${2:-}" ] && chmod "$2" "$1"; return 0
-}
-perfil() {  # perfil <nombre> <descripción>: lo crea si no existe (nunca se borra); 0 si es nuevo
+crear_perfil() {  # crear_perfil <nombre> <descripción>: lo crea si no existe (nunca se borra); 0 si es nuevo
   if hermes profile list 2>/dev/null | grep -qw "$1"; then return 1; fi
   hermes profile create "$1" --no-alias --no-skills --description "$2" >/dev/null
   return 0
@@ -194,7 +178,7 @@ ENV_PERFIL=$({ grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "TERMINAL_MA
 
 if [ "$SIN_PERFILES" != true ]; then   # --sin-estacion: no tocar los perfiles
 echo "· Perfil $P"
-NUEVO_P=false; perfil "$P" "Estación hermes-sdd: ejecuta etapa.sh y mueve la tarjeta según su resultado. No decide nada." && NUEVO_P=true
+NUEVO_P=false; crear_perfil "$P" "Estación hermes-sdd: ejecuta etapa.sh y mueve la tarjeta según su resultado. No decide nada." && NUEVO_P=true
 PD="$HH/profiles/$P"; mkdir -p "$PD"
 fichero "$PD/SOUL.md" < <(sed "s|{{PLAZO_HERRAMIENTA_S}}|$PLAZO_HERRAMIENTA_S|g" "$DEST/profiles/sdd-estacion/SOUL.md")
 for k in default provider base_url api_mode; do
@@ -211,7 +195,7 @@ poner "$P" approvals.deny "$DENY"
 
 echo "· Perfil sdd-ejecutor (ejecutor Hermes nativo para etapas ligeras)"
 E=sdd-ejecutor
-NUEVO_E=false; perfil "$E" "Ejecutor hermes-sdd: hace etapas ligeras del método con sus skills. Nunca firma ni toca el kanban." && NUEVO_E=true
+NUEVO_E=false; crear_perfil "$E" "Ejecutor hermes-sdd: hace etapas ligeras del método con sus skills. Nunca firma ni toca el kanban." && NUEVO_E=true
 ED="$HH/profiles/$E"; mkdir -p "$ED"
 for k in default provider base_url api_mode; do
   v=$(hermes config get "model.$k" 2>/dev/null | tail -1 || true); [ -n "$v" ] && poner "$E" "model.$k" "$v"

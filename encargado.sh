@@ -21,7 +21,7 @@
 # el HEAD que muestran las puertas.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-. "$ROOT/lib/comun.sh"   # slug
+. "$ROOT/lib/comun.sh"   # slug, poner y fichero
 HH="$HOME/.hermes"; HOME_SDD="${HERMES_SDD_HOME:-$HH/hermes-sdd}"
 CMD=${1:-}; [ -n "${2:-}" ] || { sed -n '2,20p' "$0" >&2; exit 2; }
 REPO=$(cd "$2" && pwd)
@@ -203,29 +203,30 @@ case "$CMD" in
         --description "Encargado del proyecto $BOARD (hermes-sdd): lee, conversa y recuerda en su wiki. No decide ni firma." >/dev/null
     fi
     PD="$HH/profiles/$P"
-    sed -e "s|{{PROYECTO}}|$BOARD|g" -e "s|{{REPO}}|$REPO|g" -e "s|{{ARNES}}|$ARNES|g" "$ROOT/encargado/SOUL.md" > "$PD/SOUL.md"
+    fichero "$PD/SOUL.md" < <(sed -e "s|{{PROYECTO}}|$BOARD|g" -e "s|{{REPO}}|$REPO|g" -e "s|{{ARNES}}|$ARNES|g" "$ROOT/encargado/SOUL.md")
     for k in provider base_url api_mode; do
-      v=$(hermes config get "model.$k" 2>/dev/null | tail -1); [ -n "$v" ] && hermes -p "$P" config set "model.$k" "$v" >/dev/null
+      v=$(hermes config get "model.$k" 2>/dev/null | tail -1 || true); [ -n "$v" ] && poner "$P" "model.$k" "$v"
     done
-    hermes -p "$P" config set model.default "$(modelo)" >/dev/null
-    { grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "WIKI_PATH=$REPO/wiki"; } > "$PD/.env"; chmod 600 "$PD/.env"
+    poner "$P" model.default "$(modelo)"
+    { grep '^OPENROUTER_API_KEY=' "$HH/.env" || true; echo "WIKI_PATH=$REPO/wiki"; } | fichero "$PD/.env" 600
     # Herramientas: lee (terminal y ficheros, vigilados por el guardia), pregunta (clarify), recuerda (skills, memoria,
     # sesiones) y mira capturas (vision). Nada de web, navegador, código suelto, delegación, cron ni kanban (fase 1).
     hermes -p "$P" tools disable web browser image_gen tts computer_use cronjob delegation code_execution \
       connections kanban >/dev/null 2>&1 || true
     hermes -p "$P" tools enable terminal file clarify skills memory session_search vision >/dev/null 2>&1 || true
-    for kv in "terminal.cwd $REPO" "agent.clarify_timeout 0" "curator.enabled false" "skills.write_approval true"; do
-      hermes -p "$P" config set $kv >/dev/null
-    done
-    hermes -p "$P" config set skills.external_dirs "[\"$ARNES/encargado/skills\"]" >/dev/null
-    hermes -p "$P" config set approvals.deny \
-      '["*accept record*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*lanzar.sh*","*etapa.sh*","*hsdd_nucleo.py*","*jev.json*","*sdd.json*","*aprobadores.json*","*hermes kanban*","*sqlite3*"]' >/dev/null
+    poner "$P" terminal.cwd "$REPO"; poner "$P" agent.clarify_timeout 0
+    poner "$P" curator.enabled false; poner "$P" skills.write_approval true
+    poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
+    poner "$P" approvals.deny \
+      '["*accept record*","*update-ref*","*route --write*","*git push*","*firmar.sh*","*decidir.sh*","*jev.sh*","*nuevo.sh*","*lanzar.sh*","*etapa.sh*","*hsdd_nucleo.py*","*jev.json*","*sdd.json*","*aprobadores.json*","*hermes kanban*","*sqlite3*"]'
     GUARDIA="python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
-    hermes -p "$P" config set hooks.pre_tool_call \
-      "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"$GUARDIA\",\"timeout\":10,\"fail_closed\":true}]" >/dev/null
-    # El hook solo corre si está aprobado (si no, Hermes lo salta): se aprueba aquí, para este perfil y esta orden
-    jq -n --arg c "$GUARDIA" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$PD/shell-hooks-allowlist.json"
+    poner "$P" hooks.pre_tool_call \
+      "[{\"matcher\":\"terminal|write_file|patch|execute_code\",\"command\":\"$GUARDIA\",\"timeout\":10,\"fail_closed\":true}]"
+    # El hook solo corre si está aprobado (si no, Hermes lo salta): se aprueba aquí, para este perfil y esta orden, una vez
+    if ! jq -e --arg c "$GUARDIA" 'any(.approvals[]?; .command == $c)' "$PD/shell-hooks-allowlist.json" >/dev/null 2>&1; then
+      jq -n --arg c "$GUARDIA" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$PD/shell-hooks-allowlist.json"
+    fi
     registrar "$REPO"
     echo "Encargado de $BOARD listo: perfil $P, modelo $(modelo), wiki en $REPO/wiki"
     vigilante

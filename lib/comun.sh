@@ -11,6 +11,27 @@ unica() {  # unica <repo>: ¿plan de una sola FASE, aún sin aceptar y no «fino
   python3 "$NUCLEO_PY" unica "$1"
 }
 
+# Ajustes de los perfiles de Hermes (instalar.sh y encargado.sh): solo se escribe lo que cambia, porque cada escritura
+# hace que Hermes reescanee el perfil. CAMBIOS cuenta lo escrito.
+CAMBIOS=${CAMBIOS:-0}
+poner() {  # poner <perfil|-> <clave> <valor>: config set solo si el valor actual es otro (JSON o texto)
+  local pf=() actual
+  [ "$1" != - ] && pf=(-p "$1")
+  actual=$(hermes ${pf[@]+"${pf[@]}"} config get "$2" --json 2>/dev/null | tail -1 || true)
+  if jq . <<< "$3" >/dev/null 2>&1 && jq . <<< "$actual" >/dev/null 2>&1; then
+    [ "$(jq -cS . <<< "$actual")" = "$(jq -cS . <<< "$3")" ] && return 0
+  else
+    [ "$(jq -r 'if type == "string" then . else tostring end' <<< "$actual" 2>/dev/null || echo "$actual")" = "$3" ] && return 0
+  fi
+  hermes ${pf[@]+"${pf[@]}"} config set "$2" "$3" >/dev/null
+  CAMBIOS=$((CAMBIOS + 1))
+}
+fichero() {  # fichero <destino> [modo]: escribe stdin en <destino> solo si cambia
+  local t; t=$(mktemp); cat > "$t"
+  if cmp -s "$t" "$1"; then rm -f "$t"; else mv "$t" "$1"; CAMBIOS=$((CAMBIOS + 1)); fi
+  [ -n "${2:-}" ] && chmod "$2" "$1"; return 0
+}
+
 # Entrega parcial (lanzar.sh entregar): .sdd/hermes/entrega-parcial lleva las FASEs aceptadas que se entregan, y la
 # puerta de calidad de la entrega es la de cada una de esas FASEs (todas 0 o 3), no la global: lo que aún no se hizo
 # no cuenta como hueco (material-montana: se cortó tras la FASE-2 y no había forma de entregar lo aceptado).
