@@ -55,7 +55,7 @@ blindar() {  # blindar <perfil> [toolset…]: además de los de plugin, deja fue
 # lo salta con un aviso en el log): se aprueba aquí, para ese perfil y esa orden, una vez
 guardia() {  # guardia <perfil> <orden>
   local f="$HOME/.hermes/profiles/$1/shell-hooks-allowlist.json"
-  poner "$1" hooks.pre_tool_call "$(jq -nc --arg c "$2" '[{matcher: "terminal|write_file|patch|execute_code", command: $c, timeout: 10, fail_closed: true}]')"
+  poner "$1" hooks.pre_tool_call "$(jq -nc --arg c "$2" '[{matcher: "terminal|read_file|search_files|write_file|patch|execute_code", command: $c, timeout: 10, fail_closed: true}]')"
   jq -e --arg c "$2" 'any(.approvals[]?; .command == $c)' "$f" >/dev/null 2>&1 ||
     jq -n --arg c "$2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{approvals: [{event: "pre_tool_call", command: $c, approved_at: $t}]}' > "$f"
 }

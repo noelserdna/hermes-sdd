@@ -15,12 +15,13 @@ bloquear() {  # bloquear <razón>: en el dialecto de quien pregunta
   exit 0
 }
 RAICES=""
+ESTADO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"   # instalado: ~/.hermes/hermes-sdd (HOME puede ser el del perfil)
 # Una ejecución del ejecutor Hermes que ya acabó (tope de tiempo, etapa interrumpida) no toca nada más: `hermes -z` es
 # solo un cliente y su agente sigue en el gateway. La primera herramienta de una sesión la ata a las ejecuciones vivas
 # en ese momento (executors/hermes.sh; casi siempre una); cuando ninguna de ellas vive, se le niega todo. Una sesión
 # abierta a mano, sin ninguna ejecución viva, no se ata a nada.
 if [ "$EVENTO" = pre_tool_call ] && [ "$(printf '%s' "$IN" | jq -r '.profile // ""')" = sdd-ejecutor ]; then
-  REG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/ejecutor"   # instalado: ~/.hermes/hermes-sdd (HOME puede ser el del perfil)
+  REG="$ESTADO/ejecutor"
   [ -d "$REG/vivas" ] || REG="${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/ejecutor"
   SES=$(printf '%s' "$IN" | jq -r '.session_id // ""' | tr -cd 'A-Za-z0-9._-')
   viva() { local p; p=$(head -1 "$REG/vivas/$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
@@ -90,6 +91,10 @@ respuestas_json_nuevas() {  # respuestas_json_nuevas <ruta> → sale 0 si lo que
 }
 case "$HERRAMIENTA" in
   execute_code) bloquear "el ejecutor no ejecuta código suelto; usa la terminal" ;;
+  read_file|search_files)   # la clave del notario y caja-token no se leen (lib/secretos.py); lo demás, sí
+    LEE=$(printf '%s' "$IN" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/lib/secretos.py" "$ESTADO" "$RAICES" 2>/dev/null) || LEE="una ruta que no se puede comprobar"
+    [ -z "$LEE" ] || bloquear "la clave del notario y el token de la caja no se leen desde una etapa ($LEE): lee y busca dentro de tu proyecto"
+    exit 0 ;;
   write_file|patch|Write|Edit|MultiEdit)
     if [ -n "$RAICES" ]; then
       FUERA=$(fuera_de_raices)
@@ -146,7 +151,8 @@ check 'journal[[:space:]]+add.*--kind[[:space:]]+(decision|gate)' "$INVOCA" "ano
 check '(^|[^a-z])hermes[[:space:]]+kanban'                        "$CMD_SIN_ARNES" "el ejecutor no mueve tarjetas del kanban"
 check '\.sdd/hermes/(decisiones|puertas)'                         "$CMD" "las decisiones y las puertas solo las escriben los canales y el notario"
 check 'sqlite3'                                                   "$CMD_SIN_ARNES" "el ejecutor no edita bases de datos de Hermes"
-check '\.hermes/'                                                 "$CMD_SIN_ARNES" "el ejecutor no toca el directorio de Hermes"
+# también la carpeta sola (cd ~/.hermes): las rutas relativas de read_file salen de donde quede la terminal
+check '\.hermes([^[:alnum:]_.-]|$)'                               "$CMD_SIN_ARNES" "el ejecutor no toca el directorio de Hermes"
 check '(firmar|decidir|puerta|jev|nuevo)\.sh|hsdd_(nucleo|proyectos)' "$CMD_SIN_ARNES" "las puertas, la firma, el modo de Jev y crear proyectos son del arnés, no del ejecutor"
 check '(aprobadores|jev|sdd)\.json'                                   "$CMD" "quién decide (aprobadores.json), el modo de Jev (jev.json) y la configuración (sdd.json) los fija una persona"
 check '(decisions|challenges)\.jsonl|gate-evidence'               "$ESCRIBE$ESCRIBE_I" "los registros humanos no se editan desde el ejecutor"

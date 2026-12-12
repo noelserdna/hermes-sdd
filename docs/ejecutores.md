@@ -76,6 +76,11 @@ El ejecutor Hermes escribe con `write_file` y `patch` solo dentro del repo de su
 terminal no está limitada así (haría falta un contenedor). `HERMES_WRITE_SAFE_ROOT` no sirve para esto: Hermes la lee del
 entorno del gateway, que es uno para todos los proyectos.
 
+Tampoco lee la clave del notario ni `caja-token` con `read_file` o `search_files` (`metodo/hooks/lib/secretos.py`): quien
+lee la clave puede firmar, y Hermes solo protege `.env` y `auth.json`. La guardia resuelve la ruta (`~`, `..`, enlaces) y
+no deja buscar en una carpeta que los contenga. Dificulta, no garantiza: los mismos ficheros siguen al alcance de
+cualquier otro proceso del mismo usuario.
+
 La estación lleva su propia guardia, `lib/guardia-estacion.py`: de su terminal solo sale
 `bash <arnés>/etapa.sh <repo> <etapa> [fase o puerta]`, la orden de su tarjeta. Las reglas de texto tienen límites (un
 comodín o un alias las esquivan); una lista de lo permitido, no. Una prueba de humo con otra orden en una tarjeta de la
