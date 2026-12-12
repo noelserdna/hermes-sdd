@@ -112,7 +112,8 @@ puerta d5 entrega "" '[{"verbo":"acepto","etiqueta":"✅"}]'; out=$(bash "$ROOT/
 # ── 3. verificar.sh --estricto: un tag del notario sin firma no pasa ─────────────────────────────────────────────────
 # (club: sus 15 tags son anteriores a la clave; puestos a mano hoy, saldrían igual y con código 0)
 ver() { out=$(bash "$ROOT/verificar.sh" "$R" --clave "$T/notario.pub" "$@" 2>&1); rc=$?; }
-ver --estricto; [ "$rc" = 0 ] && echo "$out" | grep -q "^OK         tag entrega-2$" && ok "estricto: con todo firmado por el notario, pasa" || bad "estricto limpio: $rc $(echo "$out" | grep -v ^OK)"
+ver --estricto; [ "$rc" = 0 ] && echo "$out" | grep -q "^OK         tag entrega-2$" && echo "$out" | grep -q "^SIN FIRMA  acta p4 (decisión" \
+  && ok "estricto: con todo firmado por el notario, pasa (el acta de una decisión rechazada no cuenta)" || bad "estricto limpio: $rc $(echo "$out" | grep -v ^OK)"
 # como los de club: anotado, con su Accepted-by y su canal, sin firma; y uno ligero, que ni mensaje tiene
 git tag -a fase-7-accepted -m "FASE-7 accepted
 

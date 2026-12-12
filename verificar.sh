@@ -34,7 +34,9 @@ for g in "$HOME_SDD"/puertas/*.json; do
   [ "${a##*/}" != "" ] || a="${a}$(basename "$g" .json)"
   a="$HOME_SDD/actas/$a.json"
   [ -f "$a" ] || continue
-  if [ ! -f "$a.sig" ]; then echo "SIN FIRMA  acta $(basename "$a" .json)"; sin=$((sin + 1))
+  if [ ! -f "$a.sig" ]; then # (una decisión rechazada o a medias no se llegó a firmar: su acta no lleva firma y no cuenta para --estricto)
+    if jq -e '(.pasos // []) | index("encadenado")' "$a" >/dev/null 2>&1; then echo "SIN FIRMA  acta $(basename "$a" .json)"; sin=$((sin + 1))
+    else echo "SIN FIRMA  acta $(basename "$a" .json) (decisión sin terminar o rechazada)"; fi
   elif ssh-keygen -Y verify -f "$F" -I hermes-sdd-notario -n hermes-sdd-acta -s "$a.sig" < "$a" >/dev/null 2>&1; then
     echo "OK         acta $(basename "$a" .json)"
   else
