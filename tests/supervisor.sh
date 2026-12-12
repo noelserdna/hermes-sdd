@@ -30,4 +30,19 @@ pgrep -f "fake-claude.sh" >/dev/null && bad "quedó un Claude huérfano" || ok "
 # Candado huérfano (pid muerto) no bloquea
 mkdir -p "$R/.sdd/hermes/lock"; echo 999999 > "$R/.sdd/hermes/lock/pid"
 modo ok; o=$(sup); [ "$(echo "$o" | jq -r .outcome)" = done ] && ok "ignora un candado huérfano" || bad "huérfano: $o"
+# H4c: Claude Code fuera de la caja no lee los secretos del arnés (ni .env ni auth.json) con sus herramientas: lo que se le
+# pasa de verdad en --settings. Las rutas absolutas van con «//»
+cat > "$T/ajustes.sh" <<'F'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do [ "$1" != --settings ] || printf '%s' "$2" > "$(dirname "$0")/ajustes.json"; shift; done
+echo '{"result":"ok","session_id":"s-1","is_error":false}'
+F
+chmod +x "$T/ajustes.sh"
+K=$(jq -r '.clave_notario | sub("^/home/andre"; $c)' --arg c "$T/casa" "$ROOT/tests/fixtures/banco/produccion/hermes-win-aprobaciones.json")
+mkdir -p "$(dirname "$K")" "$T/otro"; echo SENUELO > "$T/otro/clave"; ln -s "$T/otro/clave" "$K"; echo SENUELO > "$T/home/caja-token"; jq -n --arg k "$K" '{clave_notario:$k}' > "$T/home/sdd.json"
+CLAUDE_BIN="$T/ajustes.sh" sup >/dev/null
+niega() { jq -e --arg r "Read($1)" '.permissions.deny | index($r)' "$T/ajustes.json" >/dev/null && ok "Claude no lee ${1#"/$T"}" || bad "Claude puede leer $1: $(jq -c .permissions "$T/ajustes.json")"; }
+niega "/$K"; niega "/$(cd "$T/otro" && pwd -P)/clave"; niega "/$T/home/caja-token"; niega '~/.hermes/.env'; niega '~/.hermes/auth.json'
+jq -e '.permissions.deny | (index("Edit(~/.hermes/**)") != null) and (map(select(startswith("Read(") and (test("metodo|\\*\\*\\)$")))) == [])' "$T/ajustes.json" >/dev/null && ok "sigue sin escribir en ~/.hermes, y el método sí lo lee" || bad "permisos: $(jq -c .permissions "$T/ajustes.json")"
+echo '{}' > "$T/home/sdd.json"; CLAUDE_BIN="$T/ajustes.sh" sup >/dev/null; niega "/$HOME/.ssh/hermes-notario"
 exit $fail
