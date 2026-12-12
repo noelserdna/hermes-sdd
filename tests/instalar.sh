@@ -68,7 +68,7 @@ grep -q "plugins disable\|config set" "$T/log" && bad "ya blindado, vuelve a esc
 # 2c. SE-6: tras un «hermes update» el arnés no cambia, pero lo que usa de Hermes puede haber cambiado: se comprueba en
 #     cada instalación, y se dice si la versión no es la probada
 o=$(bash "$ROOT/instalar.sh" 2>&1)
-echo "$o" | grep -q "Nada nuevo que cargar" && ! echo "$o" | grep -qi "este Hermes\|no es la probada" && ok "el Hermes probado: reinstalar no avisa de nada" || bad "avisa con el Hermes probado: $o"
+echo "$o" | grep -q "Nada nuevo que cargar" && ! echo "$o" | grep -q "este Hermes\|no es la probada\|no está activo\|el perfil sdd" && ok "el Hermes probado: reinstalar no avisa de nada" || bad "avisa con el Hermes probado: $o"
 echo "Hermes Agent v1.1.0 (2026.12.1) · stable · local 0123456789ab" > "$T/version"
 o=$(bash "$ROOT/instalar.sh" 2>&1)
 echo "$o" | grep -q "Nada nuevo que cargar" && echo "$o" | grep -q "v1\.1\.0.*no es la probada.*v1\.0\.2" \
@@ -119,4 +119,11 @@ for i in 1 2 3 4; do mkdir -p "$H/0.0.$i"; touch -t "20200101010$i" "$H/0.0.$i";
 bash "$ROOT/instalar.sh" >/dev/null 2>&1
 n=$(find "$H" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*.[0-9]*' | wc -l | tr -d ' ')
 [ "$n" = 3 ] && [ -d "$(readlink "$H/actual")" ] && [ ! -d "$H/0.0.1" ] && ok "purga: quedan 3 versiones y la actual" || bad "purga: $n $(ls "$H")"
+
+# 5. SE-1: los encargados que ya hay: instalar.sh los pone al día, los blinda y lo cuenta (la línea de siempre y lo que quitó)
+git init -q -b main "$T/tienda" && git -C "$T/tienda" -c user.name=t -c user.email=t@t commit -q --allow-empty -m inicio
+jq -n --arg r "$T/tienda" '{"sdd-p-tienda": $r}' > "$H/encargados.json"
+o=$(HERMES_SDD_SIN_TEMA=1 bash "$ROOT/instalar.sh" 2>&1); v=$(blindado sdd-p-tienda)
+[ -z "$v" ] && echo "$o" | grep -q "^· Encargado de tienda listo" && echo "$o" | grep -q "sdd-p-tienda: plugin hermes-mobile-app-connector desactivado" \
+  && ok "instalar.sh blinda también a los encargados, y lo dice" || bad "encargado en instalar.sh: $v $(echo "$o" | grep -i "encargado\|sdd-p")"
 exit $fail

@@ -49,6 +49,9 @@ elif a[:2] == ["config", "set"]:
     for k in ks[:-1]:
         n = n.setdefault(k, {})
     n[ks[-1]] = v; guardar()
+elif a[:2] == ["plugins", "enable"]:
+    pl = nodo().setdefault("plugins", {})
+    pl["enabled"] = sorted(set(pl.get("enabled", [])) | {a[2]}); pl["disabled"] = [x for x in pl.get("disabled", []) if x != a[2]]; guardar()
 elif a[:2] == ["plugins", "disable"]:
     pl = nodo().setdefault("plugins", {})
     if a[2] not in pl.get("enabled", []) + pl.get("disabled", []):
