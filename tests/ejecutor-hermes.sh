@@ -15,7 +15,7 @@ cat > "$T/agente" <<A
 # el agente en el gateway: <sesión> <repo> <segundos>; cada 0,3 s intenta escribir en el repo
 fin=\$((SECONDS + \$3))
 while [ \$SECONDS -lt \$fin ]; do
-  if jq -nc --arg s "\$1" '{hook_event_name:"pre_tool_call", tool_name:"terminal", tool_input:{command:"echo x >> trabajo.txt"}, session_id:\$s, cwd:"/"}' |
+  if jq -nc --arg s "\$1" '{hook_event_name:"pre_tool_call", tool_name:"terminal", tool_input:{command:"echo x >> trabajo.txt"}, session_id:\$s, cwd:"/", profile:"sdd-ejecutor"}' |
      env -i HOME="$HOME" PATH="\$PATH" bash "$ROOT/metodo/hooks/sdd-executor-deny.sh" > "$T/guardia" 2>/dev/null; then echo x >> "\$2/trabajo.txt"; else cp "$T/guardia" "$T/negado-\$1"; fi
   sleep 0.3
 done

@@ -24,6 +24,18 @@ hace cada etapa lo decide `.sdd/hermes/hermes-sdd.json` del proyecto:
 | `github` | La etapa en una máquina de GitHub Actions que se crea para ella y se borra al acabar | Todas | 50-76 min por prueba solo en arrancar máquinas (montana3-5) |
 | `replay` | Reproduce una ejecución grabada (cherry-pick de sus commits) y ejecuta los tests de verdad | Prácticas y pruebas | todo-app completo: ~50 s, 0 $ |
 
+### Topes del ejecutor `hermes`
+
+Los mismos `topes` que el resto (`etapa_usd`, `proyecto_usd`, `ejecucion_min`), con dos diferencias que impone Hermes:
+
+- **Tiempo.** A la hora marcada, `executors/hermes.sh` corta y la etapa acaba en `failed` con `tope: "tiempo"`.
+  `hermes -z` es solo un cliente y el agente sigue en el gateway, así que matar el cliente no basta: desde que la
+  ejecución acaba, la guardia niega a esa sesión la terminal y la escritura de ficheros (quién vive y qué sesión es de
+  quién, en `~/.hermes/hermes-sdd/ejecutor/`). El perfil lleva además `agent.run_budget_seconds` (el `ejecucion_min`
+  de `sdd.json`): al 80 % Hermes avisa al agente de que cierre. `--run-budget` no sirve: `-z` lo rechaza.
+- **Dinero.** Hermes da el coste al cerrar el turno y no tiene un tope propio: si se pasó, la etapa acaba en `failed`
+  con `tope: "gasto"`, pero ese dinero ya está gastado. Lo que frena antes es el tiempo.
+
 ## Elegir modelo por etapa
 
 En **SDD → Configuración → Modelos por etapa** (o con `nuevo.sh` / `hsdd_proyectos.py modelos --perfil P`) eliges un

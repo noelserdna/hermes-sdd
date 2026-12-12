@@ -223,6 +223,9 @@ if $NUEVO_E; then
 fi
 poner "$E" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$E" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$E" auxiliary.background_review.enabled false; poner "$E" curator.enabled false; poner "$E" memory.memory_enabled false
+# Presupuesto de tiempo del agente (EJ-4): Hermes le avisa al 80 % de que cierre y no deja que una llamada colgada se
+# coma el resto. Va en el perfil porque `hermes -z` rechaza --run-budget (v1.0.2). El corte lo da executors/hermes.sh.
+poner "$E" agent.run_budget_seconds "$(jq -r '(.topes.ejecucion_min // 60) * 60 | floor' "$HOME_SDD/sdd.json" 2>/dev/null | grep -E '^[0-9]+$' || echo 3600)"
 poner "$E" skills.write_approval true
 poner "$E" skills.external_dirs "[\"$HOME_SDD/actual/metodo/skills\"]"
 poner "$E" terminal.env_passthrough '["SDD_PLUGIN_ROOT","CLAUDE_PLUGIN_ROOT","SDD_EXECUTOR"]'

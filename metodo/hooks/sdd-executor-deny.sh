@@ -14,6 +14,25 @@ bloquear() {  # bloquear <razón>: en el dialecto de quien pregunta
   jq -nc --arg r "hermes-sdd: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:$r}}'
   exit 0
 }
+# Una ejecución del ejecutor Hermes que ya acabó (tope de tiempo, etapa interrumpida) no toca nada más: `hermes -z` es
+# solo un cliente y su agente sigue en el gateway. La primera herramienta de una sesión la ata a las ejecuciones vivas
+# en ese momento (executors/hermes.sh; casi siempre una); cuando ninguna de ellas vive, se le niega todo. Una sesión
+# abierta a mano, sin ninguna ejecución viva, no se ata a nada.
+if [ "$EVENTO" = pre_tool_call ] && [ "$(printf '%s' "$IN" | jq -r '.profile // ""')" = sdd-ejecutor ]; then
+  REG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/ejecutor"   # instalado: ~/.hermes/hermes-sdd (HOME puede ser el del perfil)
+  [ -d "$REG/vivas" ] || REG="${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/ejecutor"
+  SES=$(printf '%s' "$IN" | jq -r '.session_id // ""' | tr -cd 'A-Za-z0-9._-')
+  viva() { local p; p=$(cat "$REG/vivas/$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+  if [ -n "$SES" ] && [ -d "$REG/vivas" ]; then
+    if [ ! -s "$REG/sesiones/$SES" ]; then
+      ATADA=$(for f in "$REG/vivas/"*; do f=${f##*/}; viva "$f" && echo "$f"; done)
+      [ -z "$ATADA" ] || { mkdir -p "$REG/sesiones"; printf '%s\n' "$ATADA" > "$REG/sesiones/$SES"; } 2>/dev/null
+    else
+      SIGUE=false; while IFS= read -r f; do viva "$f" && SIGUE=true; done < "$REG/sesiones/$SES"
+      $SIGUE || bloquear "tu etapa ya terminó (se cortó por su tope o acabó): no hagas nada más y termina"
+    fi
+  fi
+fi
 # Herramientas de ficheros de Hermes (write_file, patch) y código suelto (execute_code): las decisiones, las puertas y
 # el estado de Hermes no se escriben desde una etapa (una decisión «humana» fabricada la firmaría el notario).
 HERRAMIENTA=$(printf '%s' "$IN" | jq -r '.tool_name // ""')

@@ -112,7 +112,7 @@ registrar_etapa() {  # una línea por etapa en .sdd/hermes/etapas.jsonl: la lín
     {ts: $ts, etapa: $etapa, fase: (if $fase == "" then null else $fase end), tarjeta: (if $t == "" then null else $t end),
      resultado: ($res.outcome // null), motivo: ($res.reason // null), resumen: (if $resumen == "" then null else $resumen end),
      puerta: (if $puerta == "" then null else $puerta end), minutos: $min,
-     ejecuciones: [$ej[] | .run], coste_usd: ([$ej[] | .cost_usd // 0] | add // 0), turnos: ([$ej[] | .turns // 0] | add // 0),
+     ejecuciones: [$ej[] | .run], sesiones: [$ej[] | .session_id? // empty], coste_usd: ([$ej[] | .cost_usd // 0] | add // 0), turnos: ([$ej[] | .turns // 0] | add // 0),
      head_antes: $h0, head_despues: $h1, tests_codigo: $r,
      subpaso: (if $sub == "" then null else $sub end), segundos: $seg, segundos_sin_llm: ([$seg - $sllm, 0] | max),
      carga: $carga,
@@ -329,6 +329,16 @@ registros_ajenos() {  # registros_ajenos <head-antes> → imprime qué está mal
   done
   return 1
 }
+ejecutar() {  # ejecutar <ejecutor> <nombre> <prompt> <modelo>: una ejecución con los topes de la etapa; deja su JSON en
+  # EJECUTADO y la apunta en EJECUCIONES (su coste y su sesión van a etapas.jsonl). SDD_PASO y SDD_SANDBOX, del que llama
+  local sal t1; sal=$(mktemp); t1=$(date +%s)
+  presupuesto
+  SDD_TOPE_USD=$PRESUPUESTO SDD_TOPE_MIN=$(tope ejecucion_min 60) bash "$ROOT/executors/$1.sh" "$REPO" "$2" "$3" "$4" > "$sal" &
+  wait $!   # en segundo plano y con wait: un TERM se atiende ya, no cuando acabe Claude
+  EJECUTADO=$(tail -1 "$sal"); rm -f "$sal"
+  S_LLM=$(( S_LLM + $(date +%s) - t1 ))
+  EJECUCIONES=$(jq -c --argjson r "$(echo "$EJECUTADO" | jq -c . 2>/dev/null || echo '{}')" '. + [$r]' <<< "$EJECUCIONES")
+}
 claude_etapa() {  # claude_etapa <clave-de-estado> <prompt>
   [ -n "${HERMES_SDD_SIN_WIKI:-}" ] || python3 "$ROOT/plugin/hermes-sdd/hsdd_wiki.py" construir "$REPO" >/dev/null 2>&1 || true   # la wiki, al día
   local clave=$1 res st head0 malo
@@ -336,15 +346,11 @@ claude_etapa() {  # claude_etapa <clave-de-estado> <prompt>
   # Sandbox de Claude Code en las etapas que no abren un navegador (en macOS no puede arrancar Chromium)
   local sb=1; case "$ETAPA" in implementar|aceptar|cierre|brechas|adoptar|respuestas|mantener) sb=0 ;; esac
   SUBPASO=$clave
-  local sal t1; sal=$(mktemp); t1=$(date +%s)
   # SDD_PASO: el paso que corre (acceptance, task-implementer…). La guardia del ejecutor deja `accept challenge
   # resolve` solo a la ronda adversarial (acceptance): el implementador nunca da por resuelto lo que le impugnaron
-  presupuesto
-  SDD_TOPE_USD=$PRESUPUESTO SDD_TOPE_MIN=$(tope ejecucion_min 60) SDD_PASO=$clave SDD_SANDBOX=$sb bash "$ROOT/executors/$EJEC.sh" "$REPO" "$ETAPA${FASE:+-$FASE}" "$2" "${MODELO_PASO:-$(modelo "$ETAPA")}" > "$sal" &
-  wait $!   # en segundo plano y con wait: un TERM se atiende ya, no cuando acabe Claude
-  res=$(tail -1 "$sal"); rm -f "$sal"
-  S_LLM=$(( S_LLM + $(date +%s) - t1 ))
-  EJECUCIONES=$(jq -c --argjson r "$(echo "$res" | jq -c . 2>/dev/null || echo '{}')" '. + [$r]' <<< "$EJECUCIONES")
+  export SDD_PASO=$clave SDD_SANDBOX=$sb
+  ejecutar "$EJEC" "$ETAPA${FASE:+-$FASE}" "$2" "${MODELO_PASO:-$(modelo "$ETAPA")}"
+  unset SDD_PASO SDD_SANDBOX; res=$EJECUTADO
   [ "$(echo "$res" | jq -r .outcome)" = done ] || fin "$res" "$(echo "$res" | jq -r .reason)"
   # Post-condición: la etapa no puede quedar a medias en el estado del método
   st=$(bash "$STATE" get "$clave" 2>/dev/null || echo "?")
@@ -619,7 +625,9 @@ case "$ETAPA" in
   ruta)
     rc=0; node "$SDD" route --json > .sdd/hermes/ruta.json 2>/dev/null || rc=$?
     if [ "$rc" = 3 ]; then   # sin Jev: el ejecutor estima los siete factores; el código decide la ruta
-      bash "$ROOT/executors/$(ejecutor ruta).sh" "$REPO" ruta-factores "Read requirements/CUSTOMER-NEEDS.md and requirements/REQUIREMENTS.md. Estimate the seven route factors (external_customer, sensitive_data, multi_actor, integrations, ui_flows, long_lived, complex_state) as probabilities 0-1, honestly, 0.5 when the text does not say. Write ONLY .sdd/route-answers.json as {\"factors\": {...}}. Do not run anything else." "$(modelo ruta)" >/dev/null
+      rm -f .sdd/route-answers.json   # unas respuestas viejas no valen por las de esta ejecución
+      ejecutar "$(ejecutor ruta)" ruta-factores "Read requirements/CUSTOMER-NEEDS.md and requirements/REQUIREMENTS.md. Estimate the seven route factors (external_customer, sensitive_data, multi_actor, integrations, ui_flows, long_lived, complex_state) as probabilities 0-1, honestly, 0.5 when the text does not say. Write ONLY .sdd/route-answers.json as {\"factors\": {...}}. Do not run anything else." "$(modelo ruta)"
+      [ "$(jq -r '.outcome' <<< "$EJECUTADO" 2>/dev/null)" = done ] || fin "$EJECUTADO" "$(jq -r '.reason // empty' <<< "$EJECUTADO" 2>/dev/null)"
       node "$SDD" route --json --answers .sdd/route-answers.json > .sdd/hermes/ruta.json || falla "sdd route falló"
     fi
     P=$(puerta ruta) || falla "no se pudo abrir la puerta de ruta"
