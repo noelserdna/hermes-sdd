@@ -39,6 +39,7 @@ class Vivo:
     hilo_parar: threading.Event | None = None     # pide a ese hilo que ceda el sitio
     candado: int | None = None                    # descriptor con el flock de bucle.lock
     mant_vivo: bool = False                       # el mantenimiento diario está en marcha
+    tg_hasta: float = 0.0                         # Telegram ha frenado los envíos (RetryAfter) hasta esta hora
     # Una sola vuelta a la vez: el bucle sin Telegram (en su hilo) y el del gateway pueden convivir un tick mientras el
     # primero cede el sitio al segundo
     vuelta: threading.Lock = field(default_factory=threading.Lock)
@@ -182,17 +183,19 @@ async def _vuelta_puerta(bot, idx: Path) -> None:
     # Se publica también la que Jev acaba de decidir: así la ves, con su botón de deshacer, antes de que se firme
     if bot is not None and ((p.get("estado") == "abierta" and not p.get("telegram"))
                             or (p.get("estado") == "decidida" and "telegram" not in p)):
-        await asyncio.wait_for(P._publicar(bot, p), 60)
+        if time.time() < P._RT.tg_hasta or not await asyncio.wait_for(P._publicar(bot, p), 60):
+            return   # Telegram frena los envíos: se sigue donde iba al acabar la espera
         with N.cerrojo():
             actual = _leer(idx) or p
             actual.update(telegram=p["telegram"], publicada=p["publicada"], tg_vista=p["tg_vista"])
+            actual.pop("tg_envio", None)
             _escribir(idx, actual)
     elif (p.get("estado") == "decidida" and time.time() >= p.get("firmar_en", 0)
           and ((p.get("decision") or {}).get("actor", {}).get("canal") != "local"
                or p.get("firma_gateway"))):   # el local lo firma decidir.sh, salvo con --en (ventana para deshacer)
         log.info("hermes-sdd: firmando la puerta %s", p["id"])
         await _firmar(bot, p)
-    elif bot is not None:   # decidida o deshecha desde otro canal (dashboard): el mensaje de Telegram se pone al día
+    elif bot is not None and time.time() >= P._RT.tg_hasta:   # decidida o deshecha desde otro canal (dashboard): el mensaje de Telegram se pone al día
         await asyncio.wait_for(P._sincronizar(bot, p), 60)
 
 

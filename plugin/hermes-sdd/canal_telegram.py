@@ -8,6 +8,8 @@ no está (CLI, panel, pruebas con el Python del sistema).
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import os
 import re
 import time
@@ -20,7 +22,7 @@ HOME = N.HOME
 _leer, _ahora, _respuestas = N.leer, N.ahora, N.respuestas
 
 __all__ = ["_persona_de", "_chats", "_config", "_en_silencio", "_teclado", "_plural", "_corta_linea", "_resultado_claro",
-           "_cabecera", "_render", "_texto_abierta", "_sobrante", "_cabe", "_publicar", "_editar", "_sincronizar",
+           "_cabecera", "_render", "_texto_abierta", "_sobrante", "_cabe", "_frenado", "_con_espera", "_publicar", "_editar", "_sincronizar",
            "_decidir", "_on_boton", "_pendientes", "_pendientes_guardar", "_pendientes_hay", "_pendientes_sacar",
            "_on_respuesta", "_enviar_demo", "_texto_leccion", "_avisar_lecciones", "_on_leccion", "_enganchar"]
 
@@ -191,33 +193,90 @@ def _cabe(texto: str, n: int = 4000) -> str:
     return cabeza.rstrip() + corte + cola
 
 
-async def _publicar(bot, puerta: dict) -> None:
+# Telegram frena las ráfagas (RetryAfter: «espera N s») y antes de ese plazo no acepta nada. El bucle no
+# duerme (las demás puertas se firman mientras tanto): anota hasta cuándo y vuelve a intentarlo en la vuelta que toque.
+ESPERA_EN_LINEA_S = 30   # lo más que espera un botón (Ver demo, pedir el motivo): ahí no hay otra vuelta que lo repita
+
+
+def _frenado(e: Exception) -> float:
+    """Los segundos que pide esperar `e` si es un RetryAfter (0 si es otro fallo); deja anotado hasta cuándo."""
+    pide = getattr(e, "retry_after", None)
+    if pide is None:
+        return 0
+    s = max(1.0, float(pide.total_seconds() if hasattr(pide, "total_seconds") else pide))
+    P._RT.tg_hasta = max(P._RT.tg_hasta, time.time() + s)
+    log.warning("hermes-sdd: Telegram pide esperar %d s antes de seguir enviando", s)
+    return s
+
+
+async def _con_espera(envio):
+    """Un envío suelto: `envio()` devuelve la corrutina. Si Telegram lo frena un momento, espera y lo repite una vez."""
+    try:
+        return await envio()
+    except Exception as e:
+        s = _frenado(e)
+        if not s or s > ESPERA_EN_LINEA_S:
+            raise
+        await asyncio.sleep(s)
+        return await envio()
+
+
+async def _publicar(bot, puerta: dict) -> bool:
+    """Manda la puerta a cada chat: primero lo que no cabe en su mensaje (sin botones), en trozos; luego la puerta.
+    Lo enviado se apunta en el índice tras cada mensaje (`tg_envio`), así que si algo lo corta se sigue donde iba sin
+    repetir. False: Telegram lo ha frenado y falta algo; se sigue cuando acabe la espera."""
     texto, teclado = _render(puerta)
     sobra = ""
     if puerta.get("estado") == "abierta":
         sobra = _sobrante(_texto_abierta(puerta, N.describir_jev(puerta)))
-    enviados = []
-    for chat in _chats():
-        # Primero lo que no cabe en el mensaje de la puerta (sin botones), en trozos de 4000; luego la puerta
-        for i in range(0, len(sobra), 3900):
-            await bot.send_message(chat_id=int(chat), text=("📄 Detalle de la puerta (sigue abajo):\n" if i == 0 else "")
-                                   + sobra[i:i + 3900], disable_notification=True)
-        m = await bot.send_message(chat_id=int(chat), text=texto[:4000], reply_markup=teclado,
-                                   disable_notification=_en_silencio())
-        enviados.append({"chat": m.chat_id, "msg": m.message_id})
-    puerta["telegram"] = enviados
+    trozos = [("📄 Detalle de la puerta (sigue abajo):\n" if i == 0 else "") + sobra[i:i + 3900]
+              for i in range(0, len(sobra), 3900)]
+    huella, vista = hashlib.sha256(sobra.encode()).hexdigest()[:12], N.clave_vista(puerta)
+    envio = puerta.setdefault("tg_envio", {})   # chat → {huella del detalle, trozos enviados, mensaje y vista de la puerta}
+
+    def apuntar():
+        N.actualizar(N.indice(puerta["id"]), lambda p: {**p, "tg_envio": envio} if p else None)
+    chats = [str(c) for c in _chats()]
+    try:
+        for chat in chats:
+            c = envio.setdefault(chat, {})
+            if c.get("msg"):
+                continue
+            if c.get("huella") != huella:   # el detalle cambió desde el envío a medias: se manda el de ahora
+                c.update(huella=huella, trozos=0)
+            for trozo in trozos[c["trozos"]:]:
+                await bot.send_message(chat_id=int(chat), text=trozo, disable_notification=True)
+                c["trozos"] += 1
+                apuntar()
+            m = await bot.send_message(chat_id=int(chat), text=texto[:4000], reply_markup=teclado,
+                                       disable_notification=_en_silencio())
+            c.update(chat=m.chat_id, msg=m.message_id, vista=vista)
+            apuntar()
+    except Exception as e:
+        if not _frenado(e):
+            raise
+        return False
+    hechos = [envio[c] for c in chats]
+    puerta["telegram"] = [{"chat": c["chat"], "msg": c["msg"]} for c in hechos]
     puerta["publicada"] = _ahora()
-    puerta["tg_vista"] = N.clave_vista(puerta)
+    # si la puerta cambió entre un chat y otro (decidida desde el panel), _sincronizar pone al día los primeros
+    puerta["tg_vista"] = next((c["vista"] for c in hechos if c["vista"] != vista), vista)
+    puerta.pop("tg_envio")
+    return True
 
 
-async def _editar(bot, puerta: dict, texto: str, teclado=None) -> None:
+async def _editar(bot, puerta: dict, texto: str, teclado=None) -> bool:
+    """False si Telegram lo ha frenado: el mensaje sigue como estaba y hay que repetirlo."""
     if bot is None:
-        return
+        return True
     for t in puerta.get("telegram", []):
         try:
             await bot.edit_message_text(chat_id=t["chat"], message_id=t["msg"], text=texto[:4000], reply_markup=teclado)
         except Exception as e:  # mensaje igual o borrado: no es grave
+            if _frenado(e):
+                return False
             log.debug("hermes-sdd: no se pudo editar %s: %s", t, e)
+    return True
 
 
 async def _sincronizar(bot, puerta: dict) -> None:
@@ -228,7 +287,8 @@ async def _sincronizar(bot, puerta: dict) -> None:
     if puerta.get("tg_vista") == clave:
         return
     texto, teclado = _render(puerta)
-    await _editar(bot, puerta, texto, teclado)
+    if not await _editar(bot, puerta, texto, teclado):
+        return   # sin marcar: el bucle lo repite al acabar la espera
     try:
         N.marcar(puerta["id"], tg_vista=clave)
     except N.Rechazo:
@@ -323,8 +383,8 @@ async def _on_boton(update, context) -> None:
                            "Cada fallo grave queda firmado a tu nombre con ese motivo."), "Se pueden asumir porque…"
         else:
             pide, hueco = f"{opcion['etiqueta']}: responde a este mensaje explicando qué quieres, con tus palabras.", "Qué falta o qué cambiar…"
-        m = await bot.send_message(chat_id=chat, text=pide,
-                                   reply_markup=ForceReply(selective=True, input_field_placeholder=hueco))
+        m = await _con_espera(lambda: bot.send_message(
+            chat_id=chat, text=pide, reply_markup=ForceReply(selective=True, input_field_placeholder=hueco)))
         _pendientes_guardar(m.message_id, (gid, verbo, persona))
         return
     aviso = await _decidir(bot, gid, verbo, "", q.from_user, persona, {"msg": mensaje, "cb": q.id})
@@ -390,24 +450,24 @@ async def _enviar_demo(bot, chat_id: int, puerta: dict) -> None:
         if v.name.startswith("MONTAJE-FASE-") and not P.N.fase_demo(puerta):
             tit = f"Demo de la entrega: {v.stem.removeprefix('MONTAJE-')}"
         with v.open("rb") as f:   # Telegram reproduce mp4; el resto llega como documento
-            if v.suffix == ".mp4":
-                await bot.send_video(chat_id=chat_id, video=f, caption=tit)
-            else:
-                await bot.send_document(chat_id=chat_id, document=f, caption=f"{tit} ({v.name})")
+            def manda():
+                f.seek(0)   # al repetir tras una espera, el fichero ya se leyó
+                if v.suffix == ".mp4":
+                    return bot.send_video(chat_id=chat_id, video=f, caption=tit)
+                return bot.send_document(chat_id=chat_id, document=f, caption=f"{tit} ({v.name})")
+            await _con_espera(manda)
     if fuera:
-        await bot.send_message(chat_id=chat_id, text="No caben en Telegram (más de 49 MB): " + ", ".join(v.name for v in fuera)
-                               + ". Míralos en el panel (Puertas → ▶ Ver demo) o en evidencias/ del proyecto.")
+        await _con_espera(lambda: bot.send_message(
+            chat_id=chat_id, text="No caben en Telegram (más de 49 MB): " + ", ".join(v.name for v in fuera)
+            + ". Míralos en el panel (Puertas → ▶ Ver demo) o en evidencias/ del proyecto."))
     fotos = sorted(carpeta.glob("*.png"))[:10]
     if len(fotos) >= 2:
-        abiertos = [p.open("rb") for p in fotos]
-        try:
-            await bot.send_media_group(chat_id=chat_id, media=[InputMediaPhoto(f, caption=p.stem) for f, p in zip(abiertos, fotos)])
-        finally:
-            for f in abiertos:
-                f.close()
+        datos = [(p.read_bytes(), p) for p in fotos]
+        await _con_espera(lambda: bot.send_media_group(
+            chat_id=chat_id, media=[InputMediaPhoto(d, caption=p.stem, filename=p.name) for d, p in datos]))
     elif fotos:
-        with fotos[0].open("rb") as f:
-            await bot.send_photo(chat_id=chat_id, photo=f, caption=fotos[0].stem)
+        await _con_espera(lambda: bot.send_photo(chat_id=chat_id, photo=fotos[0].read_bytes(), caption=fotos[0].stem,
+                                                 filename=fotos[0].name))
 
 
 # ── lecciones entre proyectos (encargado, fase 5): las decide una persona con botones ──────────────────────────

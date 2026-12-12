@@ -156,6 +156,7 @@ def _republicar_abiertas() -> str:
         if not p or p.get("estado") != "abierta":
             return None
         p.pop("telegram", None)   # el bucle la vuelve a publicar con sus botones
+        p.pop("tg_envio", None)   # y entera, aunque un envío se quedara a medias
         return p
     todas = [(f, N.actualizar(f, sin_telegram)) for f in sorted((HOME / "puertas").glob("*.json"))]
     abiertas = [p for _, p in todas if p and p.get("estado") == "abierta"]
