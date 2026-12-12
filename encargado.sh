@@ -338,13 +338,13 @@ case "$CMD" in
 
   rearmar) rearmar; echo "Vigía de $BOARD rearmado: la próxima ronda despierta al encargado" ;;
 
-  borrar)
-    hermes profile delete -y "$P" >/dev/null 2>&1 || true
+  borrar)   # primero la ruta: una que apunta a un perfil borrado deja el tema mudo (Hermes descarta sus mensajes)
     RUTAS=$(hermes config get gateway.profile_routes --json 2>/dev/null || echo '[]')
     if jq -e --arg n "encargado-$BOARD" 'any(.[]; .name == $n)' <<< "$RUTAS" >/dev/null 2>&1; then
       hermes config set gateway.profile_routes "$(jq -c --arg n "encargado-$BOARD" '[.[] | select(.name != $n)]' <<< "$RUTAS")" >/dev/null
       echo "(quitada la ruta de su tema de Telegram: reinicia el gateway)"
     fi
+    hermes profile delete -y "$P" >/dev/null 2>&1 || true
     rm -f "$PENDIENTE"; registrar ""
     echo "Perfil $P borrado (el wiki sigue en $REPO/wiki)" ;;
 

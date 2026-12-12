@@ -249,6 +249,21 @@ if [ -s "$HOME_SDD/encargados.json" ]; then
   done
 fi
 
+# Rutas de tema de encargados que ya no existen: Hermes descarta lo que se escribe en esos temas. Después de poner al día
+# a los encargados, que recrea el perfil del que lo haya perdido. Sin la carpeta de perfiles no se sabe: no se toca nada
+RUTAS_FUERA=""
+if [ -d "$HH/profiles" ]; then
+  RUTAS=$(hermes config get gateway.profile_routes --json 2>/dev/null | tail -1 || true)
+  for r in $(jq -r '.[]? | select((.name // "") | startswith("encargado-")) | .profile // empty' <<< "$RUTAS" 2>/dev/null || true); do
+    [ -d "$HH/profiles/$r" ] || RUTAS_FUERA="$RUTAS_FUERA $r"
+  done
+  if [ -n "$RUTAS_FUERA" ]; then
+    poner - gateway.profile_routes "$(jq -c --arg f "$RUTAS_FUERA" '($f | split(" ")) as $f
+      | [.[] | select(((.name // "") | startswith("encargado-")) and (.profile as $p | $f | index($p)) | not)]' <<< "$RUTAS")"
+    echo "· Rutas de tema a encargados que ya no existen, quitadas:${RUTAS_FUERA//sdd-p-/}"
+  fi
+fi
+
 DI=$(hermes config get kanban.dispatch_interval_seconds 2>/dev/null | tail -1 || true)
 [ -n "$DI" ] && [ "$DI" -gt 15 ] 2>/dev/null &&
   echo "  AVISO: el kanban mira las tarjetas cada ${DI} s; cada etapa espera hasta eso en arrancar. Para 10 s: hermes config set kanban.dispatch_interval_seconds 10"
@@ -263,7 +278,7 @@ if grep -q '^FALTA' <<< "$COMP"; then
   grep '^FALTA' <<< "$COMP" | sed 's/^/  /' >&2
 fi
 sed -n 's/^AVISO /  AVISO: /p' <<< "$COMP"
-if $PLUGIN_CAMBIA || [ "$ANTES_ACTUAL" != "$DEST" ]; then
+if $PLUGIN_CAMBIA || [ "$ANTES_ACTUAL" != "$DEST" ] || [ -n "$RUTAS_FUERA" ]; then
   echo "Listo. Reinicia el gateway (hermes gateway restart) y el panel (hermes dashboard) para cargar el plugin"
   echo "  Hermes Desktop: Capabilities → Plugins → Rescan y activa «SDD» (la primera vez está apagada)."
 else
