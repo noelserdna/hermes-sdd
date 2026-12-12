@@ -7,6 +7,7 @@
 #   encargado.sh borrar <repo>       borra el perfil (el wiki se queda en el repo)
 #   encargado.sh lanzar <repo>       lanza un proyecto preparado (lanzar.sh preparar) con la entrada que recogió
 #   encargado.sh tema <repo> <chat> <hilo>   enlaza un tema de Telegram con el encargado (lo usa /encargado)
+#   encargado.sh activar <repo>      el gateway ya ha cargado la ruta del tema (lo lanza el plugin cuando arranca)
 #   encargado.sh reintentar <repo> <tarjeta> [--seco]   repite UNA vez una etapa que falló (sus hijas pasan a la nueva)
 #   encargado.sh limpiar <repo> [--seco]     archiva tarjetas obsoletas
 #   encargado.sh apartar <repo> [--seco]     restos sin commit de una etapa cortada → stash con nombre (nunca se borran)
@@ -23,11 +24,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 . "$ROOT/lib/comun.sh"   # slug, poner y fichero
 . "$ROOT/lib/perfiles.sh"   # blindar
+. "$ROOT/lib/candado.sh"   # _candado_arranque
 HH="$HOME/.hermes"; HOME_SDD="${HERMES_SDD_HOME:-$HH/hermes-sdd}"
-CMD=${1:-}; [ -n "${2:-}" ] || { sed -n '2,20p' "$0" >&2; exit 2; }
+CMD=${1:-}; [ -n "${2:-}" ] || { sed -n '2,21p' "$0" >&2; exit 2; }
 REPO=$(cd "$2" && pwd)
 BOARD=$(slug "$(basename "$REPO")")   # lib/comun.sh: el mismo nombre que da el plugin
 P="sdd-p-$BOARD"
+PENDIENTE="$HOME_SDD/rutas-pendientes/$P"   # la ruta de su tema, escrita y aún sin cargar por el gateway (marcar_pendiente)
 ARNES="$HOME_SDD/actual"; [ -d "$ARNES" ] || ARNES=$ROOT   # instalado o, en pruebas, el propio repo
 
 registrar() {  # encargados.json: perfil → repo (lo lee el plugin para darle al encargado la foto de su proyecto)
@@ -113,31 +116,56 @@ PY2
 }
 
 # rearmar: olvida lo último que vio el vigía, para que la siguiente ronda despierte al encargado con lo que haya. Hermes
-# guarda lo visto ANTES de entregar: una ronda que no pudo entregar (sin ruta aún) se lo comía (montana9, M9-2).
+# guarda lo visto ANTES de entregar: una ronda que no pudo entregar (sin ruta aún) se lo comía (montana9, M9-2). Con el
+# cerrojo de Hermes y de golpe: se hace con el gateway recién arrancado, que escribe en el mismo fichero.
 rearmar() {
   local f="$HH/profiles/$P/cron/jobs.json"
   [ -f "$f" ] || return 0
   python3 - "$f" <<'PY2'
-import json, sys
-p = sys.argv[1]; d = json.load(open(p)); js = d["jobs"] if isinstance(d, dict) else d
-for j in js:
-    if j.get("name") == "vigia":
-        j.pop("monitor_state", None)
-json.dump(d, open(p, "w"), indent=2)
+import fcntl, json, os, sys
+p = sys.argv[1]
+with open(os.path.join(os.path.dirname(p), ".jobs.lock"), "a+") as cerrojo:
+    fcntl.flock(cerrojo, fcntl.LOCK_EX)
+    d = json.load(open(p)); js = d["jobs"] if isinstance(d, dict) else d
+    for j in js:
+        if j.get("name") == "vigia":
+            j.pop("monitor_state", None)
+    t = f"{p}.{os.getpid()}"
+    with open(os.open(t, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+        json.dump(d, f, indent=2)
+    os.replace(t, p)
 PY2
 }
 
-# Sin etapas en marcha en ningún proyecto se puede reiniciar el gateway (sus etapas cuelgan de él): carga la ruta del
-# tema y el vigía empieza a avisar allí. Con etapas, lo dice y espera a que una persona lo reinicie.
+# El gateway solo lee las rutas de tema al arrancar (Hermes 1.0.2, gateway/run.py: las carga al construirse). Desde que se
+# escribe una hasta que arranca otro gateway hay una marca: el pid del que no la tiene, su hora de arranque y el repo. La
+# quita «activar», que lanza el plugin en el gateway nuevo (operacion.py, _activar_rutas).
+pid_gateway() {
+  local pid; pid=$(jq -r '.pid // empty' "$HH/gateway.pid" 2>/dev/null || true)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "$pid"; fi
+}
+marcar_pendiente() {
+  local pid; pid=$(pid_gateway); mkdir -p "${PENDIENTE%/*}"
+  printf '%s\n%s\n%s\n' "$pid" "$(_candado_arranque "$pid")" "$REPO" > "$PENDIENTE"
+}
+
+# Pide al gateway que se reinicie para cargar la ruta. Con SIGUSR1 lo hace él cuando no tiene nada en marcha; «hermes
+# gateway restart», sin terminal y con trabajo vivo, sale con 1 y no reinicia. Solo si algo lo vuelve a levantar (systemd,
+# launchd: lo dice el latido del plugin): lanzado a mano, la señal lo apagaría. Con etapas en marcha se sigue
+# esperando: Hermes 1.0.2 saca a sus workers del servicio, pero falta probarlo con una etapa viva.
 reiniciar_si_se_puede() {
+  local pid
   if pgrep -f "/etapa\.sh " >/dev/null 2>&1; then
-    echo "  El tema se activa al reiniciar el gateway; hay etapas en marcha: hazlo cuando no las haya (hermes gateway restart; luego encargado.sh rearmar $REPO)"
+    echo "  El tema se activa cuando se reinicie el gateway; hay etapas en marcha: hazlo cuando no las haya (hermes gateway restart)"
     return 0
   fi
-  # en su propia sesión y sin heredar la salida: quien capture la de crear no espera, y reiniciar no lo corta
-  python3 -c 'import subprocess, sys; subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL,
-    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' bash -c "sleep 8; hermes gateway restart; sleep 20; bash '$ROOT/encargado.sh' rearmar '$REPO'"
-  echo "  Reinicio el gateway para enlazar el tema (en un minuto el encargado avisa allí)"
+  pid=$(pid_gateway)
+  if [ -n "$pid" ] && jq -e --argjson p "$pid" '.pid == $p and .supervisado == true' "$HOME_SDD/latido.json" >/dev/null 2>&1 &&
+     kill -USR1 "$pid" 2>/dev/null; then
+    echo "  El gateway se reinicia solo en cuanto quede libre, y entonces el encargado atiende el tema"
+  else
+    echo "  El tema se activa cuando se reinicie el gateway: hermes gateway restart"
+  fi
 }
 
 enlazar_tema() {  # enlazar_tema <chat> <hilo>: ruta por chat Y tema (si fuera solo por chat, todo el privado iría al
@@ -146,6 +174,10 @@ enlazar_tema() {  # enlazar_tema <chat> <hilo>: ruta por chat Y tema (si fuera s
   RUTAS=$(hermes config get gateway.profile_routes --json 2>/dev/null || echo '[]')
   TEMAS=$(hermes config get platforms.telegram.extra.dm_topics --json 2>/dev/null || echo '[]')
   jq -e . <<< "$RUTAS" >/dev/null 2>&1 || RUTAS='[]'; jq -e . <<< "$TEMAS" >/dev/null 2>&1 || TEMAS='[]'
+  if [ ! -f "$PENDIENTE" ] && jq -e --arg n "encargado-$BOARD" --arg c "$CHAT" --arg t "$HILO" --arg p "$P" \
+      'any(.[]; .name == $n and (.chat_id | tostring) == $c and (.thread_id | tostring) == $t and .profile == $p)' <<< "$RUTAS" >/dev/null; then
+    echo "El tema ${CHAT}/${HILO} ya es de ${P}"; return 0
+  fi
   RUTAS=$(jq -c --arg n "encargado-$BOARD" --arg c "$CHAT" --argjson t "$HILO" --arg p "$P" \
     '[.[] | select(.name != $n)] + [{name: $n, platform: "telegram", chat_id: $c, thread_id: ($t | tostring), profile: $p}]' <<< "$RUTAS")
   TEMAS=$(jq -c --arg c "$CHAT" --argjson t "$HILO" --arg nombre "🧭 $BOARD" '
@@ -155,6 +187,7 @@ enlazar_tema() {  # enlazar_tema <chat> <hilo>: ruta por chat Y tema (si fuera s
           else . end)' <<< "$TEMAS")
   hermes config set gateway.profile_routes "$RUTAS" >/dev/null
   hermes config set platforms.telegram.extra.dm_topics "$TEMAS" >/dev/null
+  marcar_pendiente
   echo "Tema «🧭 ${BOARD}» (${CHAT}/${HILO}) → ${P} (se activa al reiniciar el gateway)"
   vigilante
 }
@@ -303,6 +336,10 @@ case "$CMD" in
   tema)   # encargado.sh tema <repo> <chat_id> <thread_id>: ese tema de Telegram habla con el encargado (lo usa /encargado)
     enlazar_tema "${3:?falta el chat_id}" "${4:?falta el thread_id}" ;;
 
+  activar)   # la ruta del tema ya está cargada: el vigía avisa en él y vuelve a contar lo que haya. La marca, lo último: si
+             # algo falla, lo reintenta el siguiente arranque del gateway
+    vigilante; rearmar; rm -f "$PENDIENTE"; echo "El encargado de $BOARD ya atiende su tema" ;;
+
   rearmar) rearmar; echo "Vigía de $BOARD rearmado: la próxima ronda despierta al encargado" ;;
 
   borrar)
@@ -312,8 +349,8 @@ case "$CMD" in
       hermes config set gateway.profile_routes "$(jq -c --arg n "encargado-$BOARD" '[.[] | select(.name != $n)]' <<< "$RUTAS")" >/dev/null
       echo "(quitada la ruta de su tema de Telegram: reinicia el gateway)"
     fi
-    registrar ""
+    rm -f "$PENDIENTE"; registrar ""
     echo "Perfil $P borrado (el wiki sigue en $REPO/wiki)" ;;
 
-  *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
 esac

@@ -11,6 +11,7 @@ Estado en disco, compartido con el resto del arnés (``$HERMES_SDD_HOME``, por d
   avisos.json           fallos de etapa ya avisados (para avisar una sola vez)
   pendientes.json       respuestas de texto que se esperan (motivo de ❌ Rechazar…)
   reintentos.json       reintentos automáticos de etapas perdidas por el kanban
+  rutas-pendientes/     temas de encargado cuya ruta no ha cargado aún el gateway (encargado.sh tema)
 Todo lo que se lee-modifica-escribe pasa por ``N.actualizar`` (cerrojo entre hilos y procesos).
 
 Este fichero es solo el pegamento: carga las bibliotecas compartidas y las partes, y ``register(ctx)``.
@@ -82,6 +83,10 @@ def register(ctx):
         log.info("hermes-sdd: arranque del bucle: %s", P._arrancar_bucle())
     except Exception:
         log.exception("hermes-sdd: no se pudo arrancar el bucle desde el registro (lo hará Telegram si engancha)")
+    try:
+        P._activar_rutas()   # los temas de encargado que esperaban a que arrancara un gateway
+    except Exception:
+        log.exception("hermes-sdd: no se pudieron activar los temas pendientes")
     for nombre, fn, descripcion, args in P.ORDENES:   # comandos.py
         ctx.register_command(nombre, fn, description=descripcion, **({"args_hint": args} if args else {}))
 

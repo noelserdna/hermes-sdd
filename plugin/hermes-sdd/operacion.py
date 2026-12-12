@@ -7,8 +7,12 @@ partes se llama por ``P``.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import signal
+import subprocess
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +23,8 @@ HOME = N.HOME
 PATH_CMDS = P.PATH_CMDS
 _leer = N.leer
 
-__all__ = ["_resumen_proyecto", "_estado_texto", "_autorizado_en_sesion", "_tema_encargado", "_mantenimiento",
+__all__ = ["_resumen_proyecto", "_estado_texto", "_autorizado_en_sesion", "_supervisado", "_reiniciar_al_quedar_libre",
+           "_activar_rutas", "_cuando_activo", "_tema_encargado", "_mantenimiento",
            "_resumen_periodico", "_republicar_abiertas"]
 
 
@@ -71,9 +76,61 @@ def _autorizado_en_sesion():
     return (P._persona_de(uid)[0], uid) if uid else (None, "")
 
 
+REINICIO_S = 8   # lo que tarda en salir la respuesta de la orden antes de pedir el reinicio
+
+
+def _supervisado() -> bool:
+    """¿Vuelve a levantar alguien (systemd, launchd) este gateway si se apaga? Si no se sabe, no."""
+    try:
+        from gateway.restart import is_gateway_supervisor_process
+        return bool(is_gateway_supervisor_process())
+    except Exception:
+        return False
+
+
+def _reiniciar_al_quedar_libre() -> bool:
+    """Pide a este mismo gateway que se reinicie cuando no tenga nada en marcha (SIGUSR1, Hermes 1.0.2): mientras, sigue
+    atendiendo. False si nadie lo volvería a levantar. `hermes gateway restart` no vale: con trabajo vivo sale con 1."""
+    if not (P._es_gateway() and P._supervisado()):
+        return False
+    asyncio.get_running_loop().call_later(REINICIO_S, os.kill, os.getpid(), signal.SIGUSR1)
+    return True
+
+
+def _activar_rutas() -> None:
+    """Al arrancar el gateway: los temas enlazados mientras corría otro (rutas-pendientes/, de encargado.sh) ya tienen su
+    ruta cargada; `encargado.sh activar` se lo dice al vigía. En un hilo: register() no espera a nadie."""
+    if not P._es_gateway():
+        return
+    listas = []
+    for f in sorted((HOME / "rutas-pendientes").glob("sdd-p-*")):
+        pid, arranque, repo = (f.read_text(encoding="utf-8").splitlines() + ["", "", ""])[:3]
+        if pid == str(os.getpid()) and arranque in ("", N._arranque(os.getpid())):
+            continue   # se enlazó con este proceso ya en marcha (el plugin se ha vuelto a cargar): aún no la tiene
+        if repo:
+            listas.append(repo)
+
+    def activar():
+        for repo in listas:
+            r = subprocess.run(["bash", str(P._root() / "encargado.sh"), "activar", repo], capture_output=True, text=True,
+                               errors="replace", env={**os.environ, "PATH": PATH_CMDS, "HERMES_SDD_HOME": str(HOME)})
+            if r.returncode:
+                log.warning("hermes-sdd: no se pudo activar el tema del encargado de %s (se reintenta en el próximo arranque): %s",
+                            repo, (r.stderr or r.stdout).strip()[-400:])
+            else:
+                log.info("hermes-sdd: %s", r.stdout.strip().splitlines()[-1] if r.stdout.strip() else f"tema activado: {repo}")
+    if listas:
+        threading.Thread(target=activar, name="hermes-sdd-rutas", daemon=True).start()
+
+
+def _cuando_activo(reinicia: bool) -> str:
+    return ("El gateway se reinicia solo en cuanto quede libre; hasta entonces el encargado no lee este tema." if reinicia else
+            "El encargado no lee este tema hasta que se reinicie el gateway: hermes gateway restart")
+
+
 async def _tema_encargado(nombre: str, repo: str, uid: str, bienvenida: str = "") -> str:
     """Tema «🧭 nombre» en el chat privado con el bot, enlazado con el encargado del proyecto (profile_routes por chat y
-    tema; encargado.sh tema). El gateway carga la ruta al arrancar: se reinicia solo, desde fuera de su proceso."""
+    tema; encargado.sh tema). El gateway carga la ruta al arrancar: se le pide que se reinicie cuando quede libre."""
     bot = P._RT.app.bot
     try:
         tema = await bot.create_forum_topic(chat_id=int(uid), name=f"🧭 {nombre}")
@@ -85,14 +142,12 @@ async def _tema_encargado(nombre: str, repo: str, uid: str, bienvenida: str = ""
         await P._cli("bash", str(P._root() / "encargado.sh"), "tema", repo, str(uid), str(hilo))
     except Exception as e:
         return f"Creé el tema pero no pude enlazarlo con el encargado: {e}"
-    await bot.send_message(chat_id=int(uid), message_thread_id=hilo, text=bienvenida or (
+    cuando = _cuando_activo(P._reiniciar_al_quedar_libre())
+    await bot.send_message(chat_id=int(uid), message_thread_id=hilo, text=(bienvenida or (
         f"🧭 Aquí hablas con el encargado de «{nombre}»: sabe en qué punto está el proyecto, consulta requisitos, "
         "plan y código, discute arquitectura, diseño y UX contigo y recuerda en su wiki. No decide puertas: esas "
-        "siguen llegando al chat principal.") + "\n(Estará listo en un minuto: se reinicia el gateway para enlazar el tema.)")
-    import subprocess as _sp
-    _sp.Popen(["bash", "-c", f"sleep 8; hermes gateway restart >/dev/null 2>&1; sleep 20; bash '{P._root() / 'encargado.sh'}' rearmar '{repo}' >/dev/null 2>&1"], start_new_session=True,
-              env={**os.environ, "PATH": PATH_CMDS}, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
-    return f"Tema «🧭 {nombre}» creado: en un minuto, lo que escribas allí lo lee su encargado."
+        "siguen llegando al chat principal.")) + f"\n({cuando})")
+    return f"Tema «🧭 {nombre}» creado. {cuando}"
 
 
 # ── mantenimiento, resumen periódico y puertas abiertas ─────────────────────────────────────────────────────────

@@ -107,6 +107,8 @@ async def _cmd_encargado(raw_args: str = "") -> str:
     except Exception as e:
         return f"No se pudo preparar el encargado de {nombre}: {e}"
     if any(r.get("name") == f"encargado-{nombre}" for r in rutas if isinstance(r, dict)):
+        if (HOME / "rutas-pendientes" / f"sdd-p-{nombre}").exists():   # escrita, pero este gateway no la ha cargado
+            return f"El encargado de {nombre} ya tiene su tema «🧭 {nombre}». {P._cuando_activo(P._reiniciar_al_quedar_libre())}"
         return f"El encargado de {nombre} ya tiene su tema «🧭 {nombre}» en este chat: escríbele allí."
     return await P._tema_encargado(nombre, repo, uid)
 

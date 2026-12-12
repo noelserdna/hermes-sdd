@@ -40,6 +40,8 @@ if [ -d "$SRC" ]; then
     "grep -q 'request.state, \"native_http_principal\"' '$SRC/hermes_cli/web_server.py' && grep -q 'auth_required' '$SRC/hermes_cli/web_server.py' && grep -rq 'state.session' '$SRC/hermes_cli/'"
   chk "observability.shared_metrics_process._STATE (¿corre en el gateway?)" \
     "grep -q '^_STATE' '$SRC/hermes_cli/observability/shared_metrics_process.py'"
+  chk "gateway: SIGUSR1 reinicia al quedar libre, y restart.is_gateway_supervisor_process (activar el tema de un encargado)" \
+    "grep -q 'SIGUSR1' '$SRC/gateway/run_bootstrap.py' && grep -q '^def is_gateway_supervisor_process' '$SRC/gateway/restart.py'"
 fi
 # 4. El plugin, activo en el perfil por defecto: un interruptor de Hermes Desktop lo apaga entero (PL-4)
 if hermes -p default config get plugins --json 2>/dev/null | tail -1 |

@@ -45,6 +45,23 @@ ok("en un minuto" not in t and "quede libre" in t, f"y no da el tema por listo (
 t = asyncio.run(enlazar(False))
 ok(not senales and "hermes gateway restart" in t, "sin supervisor no se apaga a sí mismo: pide reiniciarlo a mano")
 
+# pedirlo otra vez con la ruta escrita pero sin cargar: ni «escríbele allí» ni otro tema; se vuelve a pedir el reinicio
+async def repetir(pendiente):
+    async def proyectos(): return {"tienda": "/repos/tienda"}
+    async def cli(*a, timeout=60): return json.dumps([{"name": "encargado-tienda"}])
+    m._proyectos, real, m._cli = proyectos, m._cli, cli
+    m._autorizado_en_sesion = lambda: ("ana", "111"); m._supervisado = lambda: True; senales.clear()
+    (HOME / "encargados.json").write_text(json.dumps({"sdd-p-tienda": "/repos/tienda"}))
+    f = HOME / "rutas-pendientes/sdd-p-tienda"; f.parent.mkdir(exist_ok=True)
+    f.write_text("1\n\n/repos/tienda\n") if pendiente else f.unlink(missing_ok=True)
+    r = await m._cmd_encargado("tienda"); await asyncio.sleep(0.4)
+    m._cli = real; f.unlink(missing_ok=True)
+    return r
+t = asyncio.run(repetir(True))
+ok("quede libre" in t and len(senales) == 1, f"/encargado con el tema aún sin activar: lo dice y vuelve a pedir el reinicio ({t!r})")
+t = asyncio.run(repetir(False))
+ok("escríbele allí" in t and not senales, "/encargado con el tema ya activo: escríbele allí, sin reiniciar nada")
+
 # el arranque: register() activa las rutas que esperaban a otro proceso
 class Ctx:
     def __getattr__(s, n): return lambda *a, **k: None

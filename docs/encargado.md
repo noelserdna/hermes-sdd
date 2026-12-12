@@ -193,8 +193,9 @@ Cierre propuesto, por capas:
    el prompt la foto del proyecto y lo que pasó desde su última sesión (`hsdd_proyectos.py foto-encargado`).
    `encargado/guardia.py` (hook fail-closed, aprobado en el perfil): terminal solo con una lista blanca de lectura,
    ficheros solo en `wiki/`, sin `execute_code`. Chat: 💬 en el panel (`/chat?profile=sdd-p-X`) o
-   `hermes -p sdd-p-X chat`. Pendiente: el tema de Telegram por proyecto (`gateway.profile_routes` por `thread_id`
-   necesita un grupo con temas) y crearlo solo al hacer `/nuevo`.
+   `hermes -p sdd-p-X chat`, o el tema «🧭 proyecto» del chat con el bot (una ruta de `gateway.profile_routes` por
+   `thread_id`). El gateway solo lee las rutas al arrancar: al enlazar un tema se le pide que se reinicie cuando quede libre
+   (SIGUSR1) y queda una marca en `rutas-pendientes/` que quita el gateway nuevo, al activar el tema.
 2. **Preparar la entrada** — ✅ hecha (11/11/2026): `/preparar <nombre> [stack] <qué>` (o «🧭 Preparar con el
    encargado» en el panel; `nuevo.sh nuevo … --preparar`) crea el proyecto **sin lanzarlo** (`lanzar.sh preparar`:
    repo y tablero, sin tarjetas, `.sdd/hermes/preparando`), su encargado y su tema de Telegram. El encargado recoge la

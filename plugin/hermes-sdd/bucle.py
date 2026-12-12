@@ -252,7 +252,8 @@ async def _bucle(parar: threading.Event | None = None) -> None:
         ciclo += 1
         try:   # latido: lo leen /estado y doctor para saber que el canal está vivo
             _escribir(HOME / "latido.json", {"ts": _ahora(), "ciclo": ciclo, "pid": os.getpid(),
-                                             "telegram": parar is None and P._RT.app is not None})
+                                             "telegram": parar is None and P._RT.app is not None,
+                                             "supervisado": P._supervisado()})   # encargado.sh: ¿se le puede pedir que se reinicie?
         except Exception:
             pass
 
