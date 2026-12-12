@@ -81,11 +81,15 @@ wiki() {  # esqueleto del wiki (si no existe) como repositorio git propio, ignor
 
 # A dónde avisa el vigía: el tema de Telegram del proyecto, enlazado como ruta del gateway (encargado.sh tema). Sin
 # ruta, el perfil del encargado no tiene bot con el que enviar, ni a un tema ni al chat principal («platform 'telegram'
-# not configured»; montana8 M8-4 y montana9 M9-1): entonces local (queda en su sesión).
+# not configured»; montana8 M8-4 y montana9 M9-1): entonces local (queda en su sesión). También mientras el gateway no
+# ha cargado la ruta: lo que se le contestara en ese tema lo leería el perfil por defecto.
+ruta_tema() {  # «telegram:<chat>:<hilo>» si la ruta está escrita en la configuración (cargada o no)
+  hermes config get gateway.profile_routes --json 2>/dev/null | jq -r --arg n "encargado-$BOARD" \
+    '[.[]? | select(.name == $n)][0] | if . then "telegram:\(.chat_id):\(.thread_id)" else empty end' 2>/dev/null || true
+}
 destino_aviso() {
-  local d
-  d=$(hermes config get gateway.profile_routes --json 2>/dev/null | jq -r --arg n "encargado-$BOARD" \
-    '[.[]? | select(.name == $n)][0] | if . then "telegram:\(.chat_id):\(.thread_id)" else empty end' 2>/dev/null || true)
+  local d=""
+  [ -f "$PENDIENTE" ] && [ -z "${RUTA_CARGADA:-}" ] || d=$(ruta_tema)
   echo "${d:-local}"
 }
 
@@ -169,24 +173,16 @@ reiniciar_si_se_puede() {
 }
 
 enlazar_tema() {  # enlazar_tema <chat> <hilo>: ruta por chat Y tema (si fuera solo por chat, todo el privado iría al
-  # encargado y se perderían los avisos); el tema queda también en dm_topics. El gateway la carga al reiniciar.
-  local CHAT=$1 HILO=$2 RUTAS TEMAS
+  # encargado y se perderían los avisos). El gateway la carga al reiniciar. Una sola escritura: el tema no se apunta en
+  # platforms.telegram.extra.dm_topics, porque Hermes reinicia el adaptador de Telegram en cuanto cambia, a mitad de
+  # /encargado, y un tema con ruta propia no lo necesita.
+  local CHAT=$1 HILO=$2 RUTAS
   RUTAS=$(hermes config get gateway.profile_routes --json 2>/dev/null || echo '[]')
-  TEMAS=$(hermes config get platforms.telegram.extra.dm_topics --json 2>/dev/null || echo '[]')
-  jq -e . <<< "$RUTAS" >/dev/null 2>&1 || RUTAS='[]'; jq -e . <<< "$TEMAS" >/dev/null 2>&1 || TEMAS='[]'
-  if [ ! -f "$PENDIENTE" ] && jq -e --arg n "encargado-$BOARD" --arg c "$CHAT" --arg t "$HILO" --arg p "$P" \
-      'any(.[]; .name == $n and (.chat_id | tostring) == $c and (.thread_id | tostring) == $t and .profile == $p)' <<< "$RUTAS" >/dev/null; then
-    echo "El tema ${CHAT}/${HILO} ya es de ${P}"; return 0
-  fi
+  jq -e 'type == "array"' <<< "$RUTAS" >/dev/null 2>&1 || RUTAS='[]'
+  if [ ! -f "$PENDIENTE" ] && [ "$(ruta_tema)" = "telegram:$CHAT:$HILO" ]; then echo "El tema ${CHAT}/${HILO} ya es de ${P}"; return 0; fi
   RUTAS=$(jq -c --arg n "encargado-$BOARD" --arg c "$CHAT" --argjson t "$HILO" --arg p "$P" \
     '[.[] | select(.name != $n)] + [{name: $n, platform: "telegram", chat_id: $c, thread_id: ($t | tostring), profile: $p}]' <<< "$RUTAS")
-  TEMAS=$(jq -c --arg c "$CHAT" --argjson t "$HILO" --arg nombre "🧭 $BOARD" '
-    (if any(.[]; (.chat_id | tostring) == $c) then . else . + [{chat_id: ($c | tonumber), topics: []}] end)
-    | map(if (.chat_id | tostring) == $c
-          then .topics = ([.topics[]? | select(.name != $nombre and (.thread_id // 0) != $t)] + [{name: $nombre, thread_id: $t}])
-          else . end)' <<< "$TEMAS")
   hermes config set gateway.profile_routes "$RUTAS" >/dev/null
-  hermes config set platforms.telegram.extra.dm_topics "$TEMAS" >/dev/null
   marcar_pendiente
   echo "Tema «🧭 ${BOARD}» (${CHAT}/${HILO}) → ${P} (se activa al reiniciar el gateway)"
   vigilante
@@ -215,7 +211,7 @@ V
     hermes -p "$P" cron create "every 5m" "$PROMPT" --name vigia --monitor-script vigia.sh --workdir "$REPO" \
       --deliver "$destino" --catch-up off >/dev/null
   fi
-  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino"
+  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino$([ "$destino" != local ] || [ ! -f "$PENDIENTE" ] || echo " (su tema espera a que se reinicie el gateway)")"
 }
 
 modelo() {
@@ -259,7 +255,7 @@ case "$CMD" in
     echo "Encargado de $BOARD listo: perfil $P, modelo $(modelo), wiki en $REPO/wiki"
     vigilante
     # Sin tema propio no puede avisar a nadie: se le crea ahora (como /encargado) y se enlaza
-    if [ "$(destino_aviso)" = local ] && [ -z "${HERMES_SDD_SIN_TEMA:-}" ]; then
+    if [ -z "$(ruta_tema)" ] && [ -z "${HERMES_SDD_SIN_TEMA:-}" ]; then
       if T=$(tema_nuevo); then enlazar_tema $T | sed 's/^/  /'; reiniciar_si_se_puede
       else echo "  Sin tema de Telegram (¿temas del bot activados en @BotFather?): avisa en local; pídelo con /encargado $BOARD"; fi
     fi
@@ -338,7 +334,7 @@ case "$CMD" in
 
   activar)   # la ruta del tema ya está cargada: el vigía avisa en él y vuelve a contar lo que haya. La marca, lo último: si
              # algo falla, lo reintenta el siguiente arranque del gateway
-    vigilante; rearmar; rm -f "$PENDIENTE"; echo "El encargado de $BOARD ya atiende su tema" ;;
+    RUTA_CARGADA=1; vigilante; rearmar; rm -f "$PENDIENTE"; echo "El encargado de $BOARD ya atiende su tema" ;;
 
   rearmar) rearmar; echo "Vigía de $BOARD rearmado: la próxima ronda despierta al encargado" ;;
 
