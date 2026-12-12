@@ -278,30 +278,36 @@ esc_cambio_en_marcha() {
 #    gateway al caducar cuota.json, y con la caja (que no dice la hora ni escribe cuota.json) nadie: parada para siempre.
 #    Y si el candado del repo lo tiene otra etapa («busy»), vuelve sola a los 10 min en vez de quedar bloqueada
 esc_aparcada() {
-  nuevo aparcada '{"implementar-0": ["cuota:6", "cuota", "replay"]}' || return
+  nuevo aparcada '{"implementar-0": ["cuota:1800", "cuota", "replay"]}' || return
   decide_a() {
     local p=$1 t; t=$(jq -r '.tipo + ":" + (.fase // "")' "$HERMES_SDD_HOME/puertas/$p.json")
     case "$t" in fase:0|fallo:*) return 1 ;; *) camino_feliz "$p" ;; esac
   }
   impl() { tarjetas | jq -c '[.[] | select(.title | startswith("Implementar FASE-0"))][0] | {status, scheduled_until}'; }
+  # Que pase la hora sin esperarla: la misma tarjeta, con una hora a 2 s. Con horas cortas de verdad, una máquina lenta
+  # (CI) la despertaba antes de mirarla y se comía el paso siguiente del guion
+  pasa_la_hora() {
+    k unblock "$1" >/dev/null 2>&1
+    k schedule "$1" "se adelanta la hora" --until "$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ"))')" >> "$LOG" 2>&1
+    local i; for i in $(seq 1 15); do sleep 1; [ "$(impl | jq -r .status)" = ready ] && return 0; done; return 1
+  }
   correr decide_a 60
-  local e; e=$(impl)
-  jq -e '.status == "scheduled" and (.scheduled_until | type) == "number"' <<< "$e" >/dev/null \
+  local e id; e=$(impl); id=$(tarjetas | jq -r '[.[] | select(.title | startswith("Implementar FASE-0"))][0].id')
+  jq -e --argjson n "$(date +%s)" '.status == "scheduled" and ((.scheduled_until // 0) - $n | . > 1200 and . <= 1800)' <<< "$e" >/dev/null \
     && ok "aparcada: sin cuota, la tarjeta queda en «scheduled» con su hora" || bad "aparcada: $e"
-  sleep 7; e=$(impl)
-  [ "$(jq -r .status <<< "$e")" = ready ] && ok "aparcada: pasada la hora, «kanban list» la devuelve a ready" || { bad "aparcada: pasada su hora sigue $e"; k unblock "$(tarjetas | jq -r '[.[] | select(.title | startswith("Implementar FASE-0"))][0].id')" >/dev/null 2>&1; }
+  pasa_la_hora "$id" && ok "aparcada: pasada la hora, «kanban list» la devuelve a ready" || { bad "aparcada: pasada su hora sigue $(impl)"; k unblock "$id" >/dev/null 2>&1; }
   estacion; e=$(impl)
   jq -e --argjson n "$(date +%s)" '.status == "scheduled" and ((.scheduled_until // 0) - $n | . > 3000 and . < 4200)' <<< "$e" >/dev/null \
     && ok "aparcada: si no se sabe cuándo se renueva la cuota, vuelve dentro de 1 h" || bad "aparcada sin hora: $e"
   # otra etapa tiene el candado del repo
-  local l="$R/.sdd/hermes/lock" id; id=$(tarjetas | jq -r '[.[] | select(.title | startswith("Implementar FASE-0"))][0].id')
-  sleep 120 & local o=$!
+  local l="$R/.sdd/hermes/lock"
+  sleep 600 & local o=$!
   mkdir -p "$l"; echo "$o" > "$l/pid"; echo etapa > "$l/quien"; echo otra > "$l/run"
   k unblock "$id" >/dev/null 2>&1
-  HERMES_SDD_BUSY_ESPERA_S=6 estacion; e=$(impl)
-  jq -e '.status == "scheduled" and (.scheduled_until | type) == "number"' <<< "$e" >/dev/null \
+  estacion; e=$(impl)
+  jq -e --argjson n "$(date +%s)" '.status == "scheduled" and ((.scheduled_until // 0) - $n | . > 300 and . <= 600)' <<< "$e" >/dev/null \
     && ok "repo ocupado: la tarjeta espera su turno con hora, no queda bloqueada" || { bad "repo ocupado: $e"; k unblock "$id" >/dev/null 2>&1; }
-  { kill "$o"; wait "$o"; } 2>/dev/null; rm -rf "$l"; sleep 7
+  { kill "$o"; wait "$o"; } 2>/dev/null; rm -rf "$l"; pasa_la_hora "$id"
   correr decide_a 60
   [ "$(abierta | xargs -I{} jq -r '.tipo + ":" + .fase' "$HERMES_SDD_HOME/puertas/{}.json" 2>/dev/null)" = "fase:0" ] \
     && [ -z "$(tarjetas | jq -r '.[] | select(.status == "blocked" and .assignee == "sdd-estacion") | .id')" ] \

@@ -51,7 +51,7 @@ jq -e '.outcome == "failed" and .tope == "gasto" and .cost_usd == 6.5 and .sessi
   && ok "gastó más que SDD_TOPE_USD: failed con tope «gasto» y cuánto" || bad "gasto: $o"
 o=$(SDD_TOPE_USD='' ej prueba "haz algo"); [ "$(jq -r .outcome <<< "$o")" = done ] && ok "sin tope de gasto no corta" || bad "sin tope: $o"
 # 3. uno que no termina: se corta a su hora, con outcome, y su agente ya no puede tocar nada
-modo s-eterno 60 1; : > trabajo.txt; t0=$SECONDS
+modo s-eterno 300 1; : > trabajo.txt; t0=$SECONDS
 ( SDD_TOPE_USD=5 SDD_TOPE_MIN=0.1 ej prueba "no acabes nunca" > "$T/eterno" ) & E=$!
 for _ in $(seq 1 100); do kill -0 $E 2>/dev/null || break; sleep 0.2; done
 if kill -0 $E 2>/dev/null; then bad "sigue vivo a los $((SECONDS - t0)) s con un tope de 6 s"; pkill -f "$T/bin/hermes" 2>/dev/null; pkill -f "$ROOT/executors/hermes.sh $R" 2>/dev/null; fi
