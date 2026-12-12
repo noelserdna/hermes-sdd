@@ -95,4 +95,6 @@ CAMBIOS=0; poner() { [ "$2" = hooks.pre_tool_call ] && echo "$3" > "$T/gancho"; 
 for h in read_file search_files terminal write_file patch execute_code; do
   jq -e --arg h "$h" '.[0] | .fail_closed and (.matcher as $m | $h | test("^(" + $m + ")$"))' "$T/gancho" >/dev/null && ok "Hermes pregunta a la guardia por $h" || bad "Hermes no pregunta a la guardia por $h: $(jq -c '.[0].matcher' "$T/gancho")"
 done
+# ── el encargado: lee con las mismas herramientas (su terminal ya no llega a ~/.hermes)
+prohibidas encargado; permitidas encargado
 exit $fail
