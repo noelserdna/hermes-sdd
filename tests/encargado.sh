@@ -93,7 +93,7 @@ o=$(crear); rc=$?
 [ $rc = 0 ] && [ "$(pj .curator.enabled)" = false ] && [ "$(pj .terminal.cwd)" = "\"$T/tienda\"" ] && [ -s "$PP/SOUL.md" ] \
   && ok "crear: perfil, SOUL y ajustes" || bad "crear: $rc $o"
 # SE-1: el perfil del encargado tampoco lleva los plugins que Hermes mete en todos, ni al crearlo ni tras un update
-enc_blindado() { [ "$(pj '.plugins.enabled')" = '["google","qqbot","weixin"]' ] && [ "$(pj .security.allow_lazy_installs)" = false ] && pj .agent.disabled_toolsets | grep -q '"mobile_device"'; }
+enc_blindado() { [ "$(pj '.plugins.enabled | sort')" = '["google","hermes-sdd-encargado","qqbot","weixin"]' ] && [ "$(pj .security.allow_lazy_installs)" = false ] && pj .agent.disabled_toolsets | grep -q '"mobile_device"'; }
 enc_blindado && ok "el encargado nace blindado: sin plugins de más ni instalaciones por su cuenta" || bad "encargado sin blindar: $(pj .plugins) $(pj .security) $(pj .agent)"
 jq '.perfiles["sdd-p-tienda"].plugins = {enabled: ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], disabled: []}' "$T/f/conf.json" > "$T/c" && mv "$T/c" "$T/f/conf.json"
 crear >/dev/null; enc_blindado && ok "con los plugins de un «hermes update»: crear otra vez lo vuelve a blindar" || bad "encargado tras un update: $(pj .plugins)"
@@ -113,6 +113,22 @@ jq '.perfiles["sdd-p-tienda"].curator.enabled = true' "$T/f/conf.json" > "$T/c" 
 : > "$T/f/log"; crear >/dev/null
 [ "$(grep "config set" "$T/f/log")" = "-p sdd-p-tienda config set curator.enabled false" ] && ok "un ajuste cambiado a mano: se corrige solo ese" \
   || bad "un ajuste cambiado: $(grep "config set" "$T/f/log" | head -3)"
+# CA-5: Hermes carga los plugins de cada perfil desde la carpeta de ESE perfil. La foto del proyecto la ponía el plugin
+# hermes-sdd, que solo está en el perfil por defecto: en las sesiones de sdd-p-X no aparecía nunca
+FP="$PP/plugins/hermes-sdd-encargado"
+[ -f "$FP/plugin.yaml" ] && [ -f "$FP/__init__.py" ] && pj .plugins.enabled | grep -q '"hermes-sdd-encargado"' \
+  && ok "el perfil del encargado lleva su plugin (la foto del proyecto), activado" || bad "sin plugin en el perfil: $(ls "$PP/plugins" 2>&1) $(pj .plugins)"
+if [ "$(hermes --version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada | cut -d' ' -f1)" ]; then
+  real() { env HOME="$T/casa" HERMES_HOME="$T/casa/.hermes" HERMES_SDD_HOME="$T/casa/.hermes/hermes-sdd" HERMES_DISABLE_LAZY_INSTALLS=1 HERMES_SDD_SIN_TEMA=1 "$@"; }
+  mkdir -p "$T/casa/.hermes/hermes-sdd" "$T/casa/.hermes/plugins"; PY=$(head -1 "$(command -v hermes)" | sed 's/^#! *//')
+  cp -R "$ROOT/plugin/hermes-sdd" "$T/casa/.hermes/plugins/"; real hermes plugins enable hermes-sdd < /dev/null >/dev/null 2>&1
+  o=$(real bash "$ROOT/encargado.sh" crear "$T/tienda" 2>&1 < /dev/null) || bad "crear con Hermes de verdad: $o"
+  seccion() { real env HERMES_HOME="$1" "$PY" "$ROOT/tests/encargado_foto.py" 2>/dev/null; }
+  o=$(seccion "$T/casa/.hermes/profiles/sdd-p-tienda")
+  grep -qx "hermes-sdd.encargado" <<< "$o" && grep -q "Tu proyecto: tienda" <<< "$o" && ok "Hermes de verdad: la foto del proyecto entra en el prompt de una sesión de sdd-p-tienda" || bad "Hermes de verdad, sin foto en sdd-p-tienda: «${o}»"
+  o=$(real hermes -p sdd-p-tienda config get plugins.enabled --json 2>/dev/null | tail -1); r=$(real bash "$ROOT/encargado.sh" crear "$T/tienda" 2>&1 < /dev/null)
+  [ "$(real hermes -p sdd-p-tienda config get plugins.enabled --json 2>/dev/null | tail -1)" = "$o" ] && ! grep -q "plugin.*desactivado" <<< "$r" && ok "y crear otra vez no lo quita" || bad "crear otra vez toca sus plugins: $r"
+else echo "SKIP sin el Hermes probado: la foto del encargado no se comprueba con el PluginManager de verdad"; fi
 n=$(grep -lE '^(poner|fichero)\(\)' "$ROOT"/instalar.sh "$ROOT"/encargado.sh "$ROOT"/lib/*.sh | sed "s|$ROOT/||" | tr '\n' ' ')
 [ "$n" = "lib/comun.sh " ] && ok "poner y fichero, una sola vez (lib/comun.sh)" || bad "poner/fichero definidos en: $n"
 exit $fail
