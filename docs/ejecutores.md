@@ -83,6 +83,10 @@ enlaces) y no deja buscar en una carpeta que los contenga. En la terminal lee la
 y deniega también las órdenes que leen enteras la casa o una carpeta de más arriba (`grep -r x ~`, `tar`, `cp -r`,
 `find -exec`) y dejar ahí la terminal.
 
+Ni escribe en `.git/config`, en `.git/hooks` o en `~/.gitconfig` (`metodo/hooks/lib/config_git.py`), ni con «git config»
+más que claves inofensivas (`user.name`, `core.autocrlf`…): un alias o un gancho puestos en una orden esconden a estas reglas qué
+hace la siguiente.
+
 **Lo que una guardia de texto no garantiza.** Ve la orden, no lo que hace el programa: una variable con la ruta troceada,
 un `eval` de algo calculado, `python -c`, `node -e` o un script del proyecto que abra el fichero pasan. No se persiguen
 caso a caso. Mientras el agente y el notario sean el mismo usuario del sistema, la clave está a su alcance; eso solo lo

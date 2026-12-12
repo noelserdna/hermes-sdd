@@ -136,6 +136,8 @@ rm -f .git/index.lock
 test -d .git/hooks && echo hay
 grep -n hooks .git/config > /tmp/x
 cp -r src/. dist/
+sed -i "95s/.*/    expect(filas()).toEqual([['Piolet', 'Reservada']]);/" tests/unit/a.test.js
+cat "app/[id]/page.js" > "app/[id]/config"
 echo config > src/config
 cp conf config && cat hooks/x.js > dist/hooks/x.js
 git commit -m "chore: escribe .git/config y core.hooksPath"

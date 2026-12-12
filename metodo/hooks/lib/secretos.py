@@ -343,7 +343,17 @@ def terminal_prohibida(evento: dict, estado: str, repos: list) -> str:
     return m
 
 
-if __name__ == "__main__":
-    ev = json.load(sys.stdin)
-    mira = lectura_prohibida if ev.get("tool_name") in ("read_file", "search_files") else terminal_prohibida
-    print(mira(ev, sys.argv[1], [r for r in sys.argv[2].split("\n") if r]))
+if __name__ == "__main__":   # la guardia del ejecutor: «secreto <qué>», «git <qué>» o nada
+    import config_git
+    ev, raices = json.load(sys.stdin), [r for r in sys.argv[2].split("\n") if r]
+    herramienta, entrada = ev.get("tool_name"), ev.get("tool_input") or {}
+    aqui = (raices or [ev.get("cwd") or os.getcwd()])[0]
+    secreto = git = ""
+    if herramienta in ("read_file", "search_files"):
+        secreto = lectura_prohibida(ev, sys.argv[1], raices)
+    elif herramienta in ("write_file", "patch", "Write", "Edit", "MultiEdit"):
+        git = config_git.herramienta(entrada, aqui)
+    else:
+        secreto = terminal_prohibida(ev, sys.argv[1], raices)
+        git = "" if secreto else config_git.terminal(str(entrada.get("command") or ""), os.path.join(aqui, str(entrada.get("workdir") or "")))
+    print(f"secreto {secreto}" if secreto else f"git {git}" if git else "")
