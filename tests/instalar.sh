@@ -47,7 +47,8 @@ jq '.global.kanban.max_in_progress = 1' "$T/conf.json" > "$T/c" && mv "$T/c" "$T
 #     (mobile_device) y hooks en cada llamada. Se aplica en CADA instalación, no solo al crear el perfil
 blindado() {  # blindado <perfil>: vacío si lo está; si no, lo que falla
   local c; c=$(jq -c --arg p "$1" '.perfiles[$p]' "$T/conf.json")
-  jq -r '(.plugins.enabled - ["google", "qqbot", "weixin"] | select(length > 0) | "plugins fuera de la lista: \(join(" "))"),
+  # (hermes-sdd-encargado, la foto del proyecto, solo se admite en los encargados: CA-5)
+  jq -r --arg p "$1" '(.plugins.enabled - ["google", "qqbot", "weixin"] - (if $p | startswith("sdd-p-") then ["hermes-sdd-encargado"] else [] end) | select(length > 0) | "plugins fuera de la lista: \(join(" "))"),
     (select(.security.allow_lazy_installs != false) | "allow_lazy_installs no es false"),
     (select((.agent.disabled_toolsets // []) | index("mobile_device") | not) | "mobile_device no está en disabled_toolsets"),
     (select((.agent.disabled_toolsets // []) | index("kanban")) | "¡kanban desactivado!")' <<< "$c"
