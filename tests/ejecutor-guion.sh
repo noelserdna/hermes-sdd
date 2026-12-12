@@ -11,6 +11,8 @@
 #     commit+falla  ese commit y luego termina mal (un intento que hizo el trabajo y cayó por otra cosa)
 #     falla         termina mal sin tocar nada
 #     cambio        aplica el cambio en curso como la skill real: requisitos con la versión siguiente (Status: Review)
+#     pide-cambio   a mitad del trabajo (con un fichero ya en el índice) una persona pide /cambio desde otro proceso; como
+#                   la caja (lib/caja-aplicar.sh), si HEAD se movió mientras tanto no aplica nada y termina mal; si no, replay
 #     impugna       una ronda adversarial que deja una impugnación abierta (WEAKENED-ASSERT) sobre REQ-F-001 AC1
 # Cada prompt queda en .sdd/hermes/guion-prompts/<nombre>-<n>.txt (para comprobar qué recibió la etapa).
 set -uo pipefail
@@ -52,7 +54,16 @@ impugna() {
     --counter confirmed >/dev/null &&
     git add acceptance/challenges.jsonl && git commit -qm "docs(acceptance): adversarial round FASE-${NOMBRE##*-} (guion)"
 }
+pide_cambio() {
+  local h; h=$(git rev-parse HEAD)
+  mkdir -p src; echo "// a medias" >> src/a-medias.js; git add src/a-medias.js
+  env -u SDD_CANDADO_PID bash "$ROOT/lanzar.sh" cambio "$REPO" "Que cada tarea pueda llevar una etiqueta de color" > .sdd/hermes/guion-cambio.out 2>&1 || true
+  [ "$(git rev-parse HEAD)" = "$h" ] || return 1
+  git commit -qm "fix(guion): trabajo a medias de $NOMBRE" --trailer "Task: TASK-0" --trailer "Refs: FASE-0"
+}
 case "$accion" in
+  pide-cambio)  pide_cambio || salir failed "el proyecto cambió mientras trabajaba la caja: no se aplica nada"
+                exec bash "$ROOT/executors/replay.sh" "$@" ;;
   impugna)      impugna || salir failed "el guion no pudo registrar la impugnación"; salir done "ok" ;;
   cambio)       cambio || salir failed "el guion no pudo aplicar el cambio"; salir done "ok" ;;
   replay)       exec bash "$ROOT/executors/replay.sh" "$@" ;;

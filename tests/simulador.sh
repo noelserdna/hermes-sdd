@@ -244,8 +244,34 @@ esc_cambio_medio() {
     && ok "cambio a mitad: ninguna tarjeta bloqueada ni etapas pisándose" || bad "cambio a mitad: $(tarjetas | jq -c '[.[] | select(.status == "blocked") | .title]') $(grep -c 'ocupado' "$LOG")"
 }
 
+# 7. /cambio con una etapa EN MARCHA (análisis 11: sin candado, su commit movía HEAD a mitad de la etapa y la caja tiraba
+#    todo su trabajo, y se llevaba en ese commit lo que la etapa tuviera en el índice). La petición espera a que acabe
+#    la etapa y se lanza sola; la etapa conserva lo suyo
+esc_cambio_en_marcha() {
+  nuevo cambio_en_marcha '{"implementar-0": ["pide-cambio"]}' || return
+  decide_c() {
+    local p=$1 t; t=$(jq -r '.tipo + ":" + (.fase // "")' "$HERMES_SDD_HOME/puertas/$p.json")
+    case "$t" in fase:0|fallo:*) return 1 ;; *) camino_feliz "$p" ;; esac
+  }
+  correr decide_c 60
+  local r; r=$(ultima 'Implementar FASE-0')
+  grep "^Implementar FASE-0" "$LOG" | head -1 | grep -q '"outcome":"done"' \
+    && ok "cambio con etapa en marcha: la implementación conserva su trabajo" || bad "cambio con etapa en marcha: la etapa cae: $(echo "$r" | jq -r .reason)"
+  local c f; c=$(git -C "$R" log --format=%H --grep='^docs(intent)' -1); f=$(git -C "$R" show --format= --name-only "${c:-HEAD}" | tr '\n' ' ')
+  [ -n "$c" ] && [ "$f" = "intent/INT-001.md " ] \
+    && ok "cambio con etapa en marcha: el commit del cambio lleva solo su fichero" || bad "cambio con etapa en marcha: el commit del cambio lleva: $f"
+  grep -q "etiqueta de color" "$R/intent/INT-001.md" 2>/dev/null && [ "$(ls "$R/intent" | wc -l | tr -d ' ')" = 1 ] \
+    && git -C "$R" tag -l | grep -qx requirements-v1.1 \
+    && ok "cambio con etapa en marcha: la petición se lanza sola al acabar la etapa y llega a requirements-v1.1" \
+    || bad "cambio con etapa en marcha: $(ls "$R/intent" 2>/dev/null | tr '\n' ' ') $(git -C "$R" tag -l | tr '\n' ' ')"
+  [ "$(abierta | xargs -I{} jq -r '.tipo + ":" + .fase' "$HERMES_SDD_HOME/puertas/{}.json" 2>/dev/null)" = "fase:0" ] \
+    && [ -z "$(tarjetas | jq -r '.[] | select(.status == "blocked") | .id')" ] \
+    && ok "cambio con etapa en marcha: la FASE-0 llega a su puerta sin tarjetas bloqueadas" \
+    || bad "cambio con etapa en marcha: $(tarjetas | jq -c '[.[] | {title, status}]')"
+}
+
 # Cada escenario es independiente (su kanban, su HOME, su repo): corren a la vez y se cuentan al final
-ESC=${*:-rechazo fallo rechazo_cambio descarto entrega cambio_medio}
+ESC=${*:-rechazo fallo rechazo_cambio descarto entrega cambio_medio cambio_en_marcha}
 for e in $ESC; do ( fail=0; "esc_$e"; exit $fail ) > "$BASE/$e.out" 2>&1 & done
 wait
 for e in $ESC; do cat "$BASE/$e.out"; grep -q '^FAIL' "$BASE/$e.out" && fail=1; grep -q '^ok' "$BASE/$e.out" || { echo "FAIL $e: no comprobó nada"; fail=1; }; done

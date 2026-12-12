@@ -63,6 +63,13 @@ ORIGEN="puerta f7" bash "$ROOT/lanzar.sh" cambio "$R" "quiero otra cosa" >/dev/n
 bash "$ROOT/lanzar.sh" cambio "$R" "otra petición distinta" >/dev/null
 [ "$(ls intent | wc -l | tr -d ' ')" = 2 ] && ok "un cambio sin origen (/cambio) abre su INT" || bad "cambio sin origen: $(ls intent)"
 
+# el commit del cambio lleva solo su fichero: lo que hubiera en el índice (una etapa, una persona a medias) se queda ahí
+echo x > a-medias.txt; git add a-medias.txt
+bash "$ROOT/lanzar.sh" cambio "$R" "con algo en el índice" >/dev/null
+[ "$(git show --format= --name-only HEAD)" = intent/INT-003.md ] && [ "$(git diff --cached --name-only)" = a-medias.txt ] \
+  && ok "el commit del cambio lleva solo su INT y no toca el índice" || bad "commit del cambio: $(git show --format= --name-only HEAD | tr '\n' ' ')"
+git reset -q; rm -f a-medias.txt
+
 # material-montana (C8): tras un cambio de requisitos con plan, la ruta ya confirmada no se vuelve a preguntar si la
 # recomendada no pide etapas nuevas; si pide una que no tenía, sí. node falso solo para «sdd route --json».
 REAL_NODE=$(command -v node)
