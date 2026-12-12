@@ -48,6 +48,20 @@ if hermes -p default config get plugins --json 2>/dev/null | tail -1 |
     jq -e '((.enabled // []) | index("hermes-sdd")) and ((.disabled // []) | index("hermes-sdd") | not)' >/dev/null 2>&1; then
   echo "ok    hermes-sdd activo en el perfil por defecto"
 else echo "AVISO hermes-sdd no está activo en el perfil por defecto: sin él no hay puertas, firma ni Jev (hermes plugins enable hermes-sdd)"; fi
+#    Y el gateway, si está en marcha: los encargados contestan en su tema solo si atiende a varios perfiles (multiplex) y el
+#    suyo está entre los que sirve; si no, Hermes descarta sus mensajes y solo lo dice en su log (R9)
+GW=$(cat "$HOME/.hermes/gateway_state.json" 2>/dev/null || true); pid=$(jq -r 'select(.gateway_state == "running") | .pid // empty' <<< "$GW" 2>/dev/null || true)
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+  if ! jq -e '((.served_profiles // []) | length > 0) and (.multiplex_standalone_reason == null)' <<< "$GW" >/dev/null; then
+    x=$(jq -r '.multiplex_standalone_reason // empty' <<< "$GW")
+    echo "AVISO el gateway atiende a un solo perfil (multiplex inactivo${x:+: $x}): ningún encargado contesta en su tema de Telegram (mira hermes gateway status)"
+  else
+    x=$(hermes config get gateway.profile_routes --json 2>/dev/null | tail -1 | jq -r --argjson g "$GW" \
+      '[.[]? | .profile // empty | select(startswith("sdd-p-"))] | unique[] | select(. as $p | $g.served_profiles | index($p) | not) | . + (($g.parked_profiles // {})[.] // "" | if . == "" then "" else " (\(.))" end)' 2>/dev/null || true)
+    if [ -z "$x" ]; then echo "ok    el gateway sirve a varios perfiles, y a todos los encargados con tema"
+    else while IFS= read -r r; do echo "AVISO el gateway no sirve al perfil ${r}, que tiene un tema de Telegram: lo que se escriba ahí se pierde (reinicia el gateway; si sigue, hermes profile list)"; done <<< "$x"; fi
+  fi
+fi
 # 5. Los perfiles de trabajo (si existen): sin plugins fuera de la lista del arnés, y la estación solo con la terminal.
 #    El kanban lo añade Hermes al worker en cada tarjeta: «tools list» lo da por apagado, y encendido también vale
 . "$(dirname "$0")/perfiles.sh"
