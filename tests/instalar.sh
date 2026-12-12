@@ -165,4 +165,21 @@ jq -n --arg r "$T/tienda" '{"sdd-p-tienda": $r}' > "$H/encargados.json"
 o=$(HERMES_SDD_SIN_TEMA=1 bash "$ROOT/instalar.sh" 2>&1); v=$(blindado sdd-p-tienda)
 [ -z "$v" ] && echo "$o" | grep -q "^· Encargado de tienda listo" && echo "$o" | grep -q "sdd-p-tienda: plugin hermes-mobile-app-connector desactivado" \
   && ! echo "$o" | grep -q "sdd-p-tienda deja pasar" && ok "instalar.sh blinda también a los encargados, y lo dice" || bad "encargado en instalar.sh: $v $(echo "$o" | grep -i "encargado\|sdd-p")"
+
+# 6. CA-4: rutas de tema a perfiles que ya no existen (hermes-win, 12-dic: las cuatro de biblioteca, sala, club y
+#    material-montana9): el tema queda mudo, Hermes descarta lo que se escribe en él. instalar.sh las quita; no toca la de un
+#    encargado que existe ni las que no son del arnés
+jq '.global.gateway.profile_routes = ([["biblioteca", "49495"], ["sala", "49524"], ["club", "49680"], ["material-montana9", "50288"], ["tienda", "50300"]]
+    | map({name: "encargado-\(.[0])", platform: "telegram", chat_id: "111", thread_id: .[1], profile: "sdd-p-\(.[0])"}))
+    + [{name: "ventas", platform: "telegram", chat_id: "222", profile: "ventas"}]' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"
+rutas() { jq -r '[.global.gateway.profile_routes[].name] | join(" ")' "$T/conf.json"; }
+: > "$T/log"; o=$(HERMES_SDD_SIN_TEMA=1 bash "$ROOT/instalar.sh" 2>&1)
+[ "$(rutas)" = "encargado-tienda ventas" ] && ok "instalar.sh quita las rutas de tema a encargados que ya no existen, y solo esas" || bad "rutas tras instalar: $(rutas)"
+echo "$o" | grep -q "biblioteca.*material-montana9" && echo "$o" | grep -q "Reinicia el gateway" && ok "dice cuáles y que hay que reiniciar el gateway" || bad "no lo dice: $(tail -3 <<< "$o")"
+[ "$(grep -c "config set gateway.profile_routes" "$T/log")" = 1 ] && ok "en una sola escritura" || bad "escrituras: $(grep "config set" "$T/log")"
+: > "$T/log"; HERMES_SDD_SIN_TEMA=1 bash "$ROOT/instalar.sh" >/dev/null 2>&1; grep -q "config set" "$T/log" && bad "vuelve a escribir: $(grep "config set" "$T/log")" || ok "sin huérfanas no escribe nada"
+# sin ver los perfiles (disco sin montar) no se sabe cuáles sobran: no se toca ninguna
+mv "$HOME/.hermes/profiles" "$T/fuera"; jq '.global.gateway.profile_routes[0].profile = "sdd-p-biblioteca"' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"
+echo '{}' > "$H/encargados.json"; bash "$ROOT/instalar.sh" --sin-estacion >/dev/null 2>&1
+[ "$(rutas)" = "encargado-tienda ventas" ] && ok "sin la carpeta de perfiles no quita ninguna ruta" || bad "sin perfiles: $(rutas)"
 exit $fail

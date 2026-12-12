@@ -4,7 +4,7 @@ $FALSO/conf.json ({"global": {…}, "perfiles": {<nombre>: {…}}}), el kanban e
 $FALSO/log. Responde con la forma del Hermes 1.0.2. Si existe $FALSO/perfiles.json (copia de
 tests/fixtures/banco/produccion/hermes-win-perfiles.json), un perfil nuevo nace con los plugins que Hermes 1.0.2 mete en
 todos, y «tools list» responde lo que se leyó en hermes-win, menos lo que se haya desactivado después."""
-import fnmatch, json, os, re, sys
+import fnmatch, json, os, re, shutil, sys
 T = os.environ["FALSO"]; a = sys.argv[1:]
 open(f"{T}/log", "a").write(" ".join(a) + "\n")
 conf = json.load(open(f"{T}/conf.json")); kb = json.load(open(f"{T}/kanban.json"))
@@ -35,6 +35,8 @@ elif a[:2] == ["profile", "list"]:
     print("\n".join(conf["perfiles"]))
 elif a[:2] == ["profile", "create"]:
     conf["perfiles"][a[2]] = {"plugins": {"enabled": real(a[2])["plugins_enabled"], "disabled": []}} if REALES else {}; os.makedirs(f"{os.environ['HOME']}/.hermes/profiles/{a[2]}", exist_ok=True); guardar()
+elif a[:2] == ["profile", "delete"]:
+    conf["perfiles"].pop(a[-1], None); shutil.rmtree(f"{os.environ['HOME']}/.hermes/profiles/{a[-1]}", ignore_errors=True); guardar()
 elif a[:2] == ["config", "get"]:
     v = nodo()
     for k in a[2].split("."):
