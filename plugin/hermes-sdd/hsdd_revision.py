@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import hsdd_plan  # noqa: E402
 import hsdd_fidelidad  # noqa: E402
+import hsdd_reejecucion  # noqa: E402
 import hsdd_textos  # noqa: E402
 
 SDD = Path(__file__).resolve().parents[2] / "metodo" / "scripts" / "sdd.mjs"
@@ -339,10 +340,42 @@ def _desplegable(repo) -> list:
     return [_aviso("no-desplegable", "La app no está lista para desplegar: " + "; ".join(d.get("fallos") or []), True)]
 
 
+def _reejecucion(repo: Path) -> list:
+    """Lo que dio la re-ejecución de las pruebas por el arnés (.sdd/hermes/reejecucion.json, hsdd_reejecucion)."""
+    if not (repo / hsdd_reejecucion.REGISTRO).is_file():
+        return []   # puerta de una etapa anterior a la re-ejecución
+    r = hsdd_reejecucion.leer(repo)
+    if not r:
+        return [_aviso("reejecucion-antigua", "El código cambió después de que el arnés volviera a pasar las pruebas: su resultado no vale para esta puerta", True)]
+    if r["estado"] in ("no_aplica", "apagada"):
+        return [_aviso("reejecucion-no-hecha", f"El arnés no ha vuelto a pasar las pruebas ({r.get('motivo', '')}): su resultado es el que informó el agente")]
+    av = []
+    def lista(xs):
+        return ", ".join(f"«{x['test'][:90]}»" for x in xs[:3]) + (f" y {len(xs) - 3} más" if len(xs) > 3 else "")
+    if r["estado"] == "no_se_pudo":
+        av.append(_aviso("reejecucion-sin-hacer", "El arnés no ha podido volver a pasar todas las pruebas, tras intentarlo dos veces "
+                         f"({r.get('error', '')[:300]}): lo que falta solo lo dice el informe del agente", True))
+    dis = r.get("discrepancias") or []
+    if (x := [d for d in dis if d["tipo"] == "falla"]):
+        av.append(_aviso("junit-no-coincide", f"{len(x)} prueba(s) que el agente dio por buenas fallan al volver a pasarlas ({lista(x)}): vale lo del arnés", True))
+    if (x := [d for d in dis if d["tipo"] == "no_existe"]):
+        av.append(_aviso("junit-sin-prueba", f"{len(x)} prueba(s) del informe del agente no existen en el código de este commit ({lista(x)}): no cuentan", True))
+    if (x := [d for d in dis if d["tipo"] == "saltada"]):
+        av.append(_aviso("junit-saltada", f"{len(x)} prueba(s) que el agente dio por buenas se saltan al volver a pasarlas ({lista(x)}): no cuentan", True))
+    if (x := r.get("solo_build") or []):
+        av.append(_aviso("falla-en-produccion", f"{len(x)} prueba(s) de recorrido fallan con la app construida (npm start) y pasan con el servidor de desarrollo ({lista(x)}): comprueba eso en la app antes de entregar", True))
+    if r.get("inestables"):
+        av.append(_aviso("prueba-inestable", f"{len(r['inestables'])} prueba(s) fallaron y pasaron a la segunda ({lista(r['inestables'])}): no son de fiar"))
+    if r.get("servidor") == "desarrollo":
+        av.append(_aviso("reejecucion-en-desarrollo", "Las pruebas de recorrido se volvieron a pasar con el servidor de desarrollo: el proyecto no tiene `npm start` o la app construida no arranca"))
+    return av
+
+
 def revisar(repo, tipo: str, fase_n: str | None = None, ia: bool = False) -> dict:
     repo = Path(repo)
     av = {"requisitos": lambda: requisitos(repo), "ruta": lambda: ruta(repo), "plan": lambda: plan(repo),
-          "fase": lambda: fase(repo, fase_n), "entrega": lambda: requisitos(repo) + _capturas_ajenas(repo, None) + _fidelidad(repo, None) + _desplegable(repo)
+          "fase": lambda: fase(repo, fase_n) + _reejecucion(repo),
+          "entrega": lambda: requisitos(repo) + _capturas_ajenas(repo, None) + _fidelidad(repo, None) + _desplegable(repo) + _reejecucion(repo)
           }.get(tipo, lambda: [])()
     if ia:
         av += revisor_ia(repo, tipo, fase_n)

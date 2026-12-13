@@ -129,6 +129,33 @@ La CLI no pregunta: rechaza.
 - La suite e2e lanzada sin `SDD_FASE` (la comprobación del implementador, el cierre) graba en `evidencias/sin-fase/` y
   `.sdd/junit/playwright-sin-fase.xml`: no es evidencia de ninguna FASE y la aceptación no la lee.
 
+## El arnés vuelve a pasar las pruebas
+
+El JUnit de `.sdd/junit/` lo escribe el propio agente. Antes de abrir la puerta de una FASE y la de entrega, `etapa.sh`
+vuelve a pasar las pruebas fuera de la sesión del modelo (`plugin/hermes-sdd/hsdd_reejecucion.py`) y su resultado manda:
+
+1. Copia limpia de HEAD (`git clone`) en un temporal; dentro de la caja local, sin token, si su imagen está lista, o en el
+   ordenador con un entorno sin tokens.
+2. `templates/caja/pruebas.mjs` corre los comandos `test` y `acceptance` del Stack Profile. Los recorridos de Playwright, con
+   la app construida: en la orden de su `webServer`, `npm start` en lugar del servidor de desarrollo. Lo que falla se
+   repite una vez.
+3. Los informes del agente que sigan frescos se reescriben con el resultado del arnés (conservan sus capturas y vídeos); lo
+   que no traían va a `.sdd/junit/arnes.xml`. Los caducados no se tocan. Después, `sdd accept --junit-sha HEAD`.
+
+| Qué pasa | En la puerta |
+|---|---|
+| Una prueba falla dos veces y su requisito es de la puerta | El requisito sale FAILING y la puerta de calidad, 1 |
+| Falla dos veces y ningún requisito de la puerta la recoge | BLOCKER `IF-RE-…`: aceptar exige decir por qué se asume, y queda firmado |
+| El agente la daba por buena, o no existe en el commit | Además, aviso grave: Jev no decide |
+| Falla con la app construida y pasa con el servidor de desarrollo | Aviso grave, sin bloqueo |
+| Falla y a la segunda pasa | Aviso leve: inestable |
+| No se han podido pasar (no instala, sin navegador, fuera de tiempo) | Aviso grave: lo decide una persona |
+
+El resultado queda en `.sdd/hermes/reejecucion.json` y lo que tardó en `etapas.jsonl` (`reejecucion.segundos`). Si el código no
+cambió desde la última vez, se reutiliza. `HSDD_REEJECUTA=0` la apaga (la puerta lo dice), `HSDD_REEJECUTA_CAJA=0` la corre
+fuera de la caja y `HSDD_REEJECUTA_MAX_S` es su tope (1800 s). Límites: solo proyectos Node; los informes JUnit se sacan de
+Vitest, de Playwright o de `test_report`.
+
 ## Ronda adversarial
 
 Un test ligado por nombre y en verde prueba que *una* aserción se cumplió, no que se cumpla la letra del requisito. En la retro de 5.0 (35 requisitos trazados, 344 tests en verde) tres rondas de verificación independiente encontraron 12 huecos reales: asserts que codificaban una versión debilitada del criterio, mocks que el provider real no cumplía, piezas construidas que ningún flujo montaba y caminos que esquivaban la implementación. `sdd-acceptance --adversarial [--fase N]` hace esa verificación como parte del pipeline, después del implementer y antes de enseñar la FASE al cliente (el orquestador la lanza sin preguntar).

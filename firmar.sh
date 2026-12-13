@@ -401,8 +401,10 @@ feedback_implementar() {  # lo que recibe una implementación rechazada: texto, 
       | "- \(.id) \(.req) AC\(.ac) [\(.category)]: «\(.quote)» — \((.evidence // []) | map(if type == "object" then (.path + (if .line then ":\(.line)" else "" end)) else tostring end) | join(", "))"]
       | if length > 0 then "Hallazgos de la revisión independiente (el test o la captura no prueban el criterio):", .[] else empty end' 2>/dev/null || true
     # Los BLOCKER de la revisión de código que la puerta enseñaba abiertos (C1): se arreglan y se cierran con su motivo
-    python3 "$TEXTOS" blockers "$REPO" "$FASE" 2>/dev/null | jq -r '[.[] | "- \(.id) (\(.fichero):\(.linea)): \(.titulo)" + (if .frase != "" then " — \(.frase)" else "" end)]
-      | if length > 0 then "BLOCKER de la revisión de código sin cerrar (arréglalos; al terminar, su Status a RESOLVED con «**Resolution:**» y lo que lo arregla):", .[] else empty end' 2>/dev/null || true
+    python3 "$TEXTOS" blockers "$REPO" "$FASE" 2>/dev/null | jq -r '([.[] | select(.origen == "reejecucion") | "- \(.fichero):\(.linea): \(.titulo) — \(.frase)"]
+      | if length > 0 then "Pruebas que fallan cuando el arnés las vuelve a pasar sobre el commit rechazado (arregla el código; la prueba no se debilita):", .[] else empty end),
+      ([.[] | select(.origen != "reejecucion") | "- \(.id) (\(.fichero):\(.linea)): \(.titulo)" + (if .frase != "" then " — \(.frase)" else "" end)]
+      | if length > 0 then "BLOCKER de la revisión de código sin cerrar (arréglalos; al terminar, su Status a RESOLVED con «**Resolution:**» y lo que lo arregla):", .[] else empty end)' 2>/dev/null || true
   } > ".sdd/hermes/feedback/implementar-$FASE.txt"
   # El commit que la persona rechazó: la implementación tiene que cambiar algo DESDE AQUÍ, no desde que empieza cada
   # intento (material-montana5, M5-14: el primer reintento hizo el trabajo y falló por otra cosa; el segundo no tenía

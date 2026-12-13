@@ -936,7 +936,9 @@ def de_aceptacion(repo: Path, fase: str | None, con_mutantes: bool = True) -> di
     res = {"repo": str(repo), "fase": fase, "sha": git(repo, "rev-parse", "--short", "HEAD").strip(),
            "congelados": congelados(repo, _ultima_aceptacion(repo)), "capturas": capturas(repo, acc), "coherencia": coherencia(repo),
            "vinculos": [x for x in vinculos(repo, acc) if x.get("grave")], "lint_capturas": lint_capturas(repo, fase)}
-    if con_mutantes and (repo / "src").is_dir():
+    if con_mutantes and os.environ.get("HSDD_MUTANTES", "").strip() == "0":   # apagados a mano: se dice
+        res["mutantes_error"] = "apagados con HSDD_MUTANTES=0"
+    elif con_mutantes and (repo / "src").is_dir():
         copia = Path(tempfile.mkdtemp(prefix="hsdd-mut-")) / "c"
         extra: list[Path] = []
         try:

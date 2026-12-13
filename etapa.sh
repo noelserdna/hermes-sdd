@@ -103,7 +103,7 @@ registrar_etapa() {  # una línea por etapa en .sdd/hermes/etapas.jsonl: la lín
   carga=$({ sysctl -n vm.loadavg 2>/dev/null || cut -d' ' -f1-3 /proc/loadavg 2>/dev/null; } | tr -d '{}' | awk '{printf "[%s,%s,%s]", $1, $2, $3}')
   jq -e . <<< "${carga:-x}" >/dev/null 2>&1 || carga=null
   jq -nc --argjson res "$(echo "$res" | jq -c . 2>/dev/null || echo '{}')" --argjson ej "$EJECUCIONES" --argjson r "$ratio" \
-    --arg sub "$SUBPASO" --argjson seg "$seg" --argjson sllm "$S_LLM" --argjson carga "$carga" --argjson rondas "$RONDAS" \
+    --arg sub "$SUBPASO" --argjson seg "$seg" --argjson sllm "$S_LLM" --argjson carga "$carga" --argjson rondas "$RONDAS" --argjson reej "${REEJ:-null}" \
     --arg etapa "$ETAPA" --arg fase "$FASE" --arg t "$(tarjeta_id)" --arg h0 "$HEAD0" --arg h1 "$head1" \
     --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson min "$(( ($(date +%s) - T0) / 60 ))" --arg resumen "${2:-}" --arg puerta "${3:-}" \
     --arg arnes "$(arnes_commit)" --arg node "$(node -v 2>/dev/null || true)" --arg ejec "${EJEC:-}" '
@@ -120,7 +120,8 @@ registrar_etapa() {  # una línea por etapa en .sdd/hermes/etapas.jsonl: la lín
      claude_code: ([$ej[] | .versiones.claude_code?] | uno),
      modelo: ([$ej[] | (.versiones.modelos? // [] | .[]), (if (.versiones.modelos? // [] | length) == 0 then .versiones.modelo? else empty end)] | uno),
      node: (([$ej[] | .versiones.node?] | uno) // (if $node == "" then null else $node end)),
-     imagen: ([$ej[] | .versiones.imagen?] | uno)} + (if ($rondas | length) > 0 then {rondas_adversariales: $rondas} else {} end)' >> .sdd/hermes/etapas.jsonl 2>/dev/null || true
+     imagen: ([$ej[] | .versiones.imagen?] | uno)} + (if ($rondas | length) > 0 then {rondas_adversariales: $rondas} else {} end)
+      + (if $reej then {reejecucion: $reej} else {} end)' >> .sdd/hermes/etapas.jsonl 2>/dev/null || true
 }
 huerfanos() {  # servidores de este proyecto que dejó una ejecución (vite, el de las pruebas): ocupan el puerto y la
   # siguiente etapa se pelea con ellos (club, FASE-3: 30 min de e2e colgados hasta matarlos). Solo los de su node_modules
@@ -403,7 +404,7 @@ fidelidad() {  # ronda adversarial del método + hsdd_fidelidad de la FASE (deja
   # no vuelven a lanzar rondas (.sdd/hermes/blockers-vistos-FASE-N: «fichero id» de cada uno que ya fue a una ronda).
   local blk ids vistos=".sdd/hermes/blockers-vistos-FASE-$FASE" nuevos=""
   blk=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" bloque-blockers "$REPO" "$FASE" 2>/dev/null || true)
-  ids=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" blockers "$REPO" "$FASE" 2>/dev/null | jq -r '.[] | "\(.fichero) \(.id)"' 2>/dev/null || true)
+  ids=$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" blockers "$REPO" "$FASE" 2>/dev/null | jq -r '.[] | select(.origen != "reejecucion") | "\(.fichero) \(.id)"' 2>/dev/null || true)
   if [ -n "$ids" ] && [ -s "$vistos" ]; then nuevos=$(printf '%s\n' "$ids" | grep -vxF -f "$vistos" || true); else nuevos=$ids; fi
   if [ "$tipo" != incremental ] || [ "$v" != 0 ] || [ -n "$nuevos" ]; then
     claude_etapa acceptance "/sdd-acceptance --adversarial --fase $FASE — $ARNES Independent verifiers read each criterion of FASE-$FASE against production code, tests and captures: the GIVEN situation with its own data and actor, the WHEN, the whole THEN with its exact text, and whether each capture shows it (its «Se ve:» line says what must be on screen). One verifier is dedicated to captures and looks at EVERY capture of the FASE with the full table (criterion, «Se ve», image, test that took it), so that a wrong pattern is reported for all the captures it affects at once. Record confirmed or inconclusive findings with accept challenge add. Do not fix anything and do not sign off. Run the verifier and counter-verification agents in the foreground and wait for their answers in this same session: never schedule reminders, wake-ups, monitors or background waits (nobody will come back to this session), and close the acceptance stage state before you finish. The verifiers read code, tests, captures and the junit reports; they do not run the e2e suite.$(no_repitas "$FASE")$inc$(python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" bloque-aclaraciones "$REPO" "$FASE" 2>/dev/null)$blk"
@@ -421,6 +422,17 @@ fidelidad() {  # ronda adversarial del método + hsdd_fidelidad de la FASE (deja
 # re-veredictos— volvía a pasar toda la suite e2e con vídeo, unos 5 min cada vez y de 3 a 8 veces por FASE)
 no_repitas() {  # no_repitas <fase>: la frase para el prompt
   echo " TESTS ALREADY RUN: do not re-run the whole e2e suite when the evidence of FASE-$1 is fresh (\`sdd accept --fase $1\` lists no «stale junit» nor missing report for it: evidencias/FASE-$1/ and .sdd/junit/playwright-fase-$1.xml come from the current code). Re-run it only when it is stale or missing, and then only that FASE's journeys, with SDD_FASE=$1 SDD_EVIDENCE_DIR=evidencias exported; to check one test, run just that one with --grep."
+}
+# El arnés vuelve a pasar las pruebas sobre una copia limpia de HEAD, fuera de la sesión del modelo, y su resultado manda
+# sobre el informe del ejecutor (plugin/hermes-sdd/hsdd_reejecucion.py). La segunda llamada de la etapa solo repite las
+# pruebas si el código cambió. Lo que tarda queda en etapas.jsonl (reejecucion.segundos)
+REEJ='null'
+reejecutar() {  # reejecutar [fase]
+  mkdir -p .sdd/hermes
+  python3 "$ROOT/plugin/hermes-sdd/hsdd_reejecucion.py" "$REPO" ${1:+--fase "$1"} >/dev/null 2>.sdd/hermes/reejecucion.err ||
+    jq -n --arg s "$(git rev-parse HEAD)" --arg e "$(tail -c 300 .sdd/hermes/reejecucion.err)" '{estado:"no_se_pudo", sha:$s, error:("hsdd_reejecucion falló: " + $e)}' > .sdd/hermes/reejecucion.json
+  REEJ=$(jq -c --argjson a "$REEJ" '{estado, donde, servidor, segundos: ((.segundos // 0) + ($a.segundos // 0)),
+    discrepancias: (.discrepancias // [] | length), fallan: (.fallan // [] | length), inestables: (.inestables // [] | length)}' .sdd/hermes/reejecucion.json 2>/dev/null) || REEJ='null'
 }
 modelo_veredictos() {  # el del proyecto («aceptar-veredictos», si no el de aceptar); si no, el del perfil global
   local m; m=$(jq -r '.modelos["aceptar-veredictos"] // .modelos.aceptar // .modelos.defecto // empty' .sdd/hermes/hermes-sdd.json 2>/dev/null)
@@ -838,6 +850,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
   implementar)
     [ -n "$FASE" ] || falla "falta la FASE"
     plantilla_al_dia || true   # una versión anterior de la plantilla de evidencias, al día (G-6)
+    rm -f .sdd/junit/arnes.xml   # lo que añadió la última re-ejecución: se calcula otra vez antes de la puerta
     # Un [PLAN GAP] pendiente no lo puede hacer el implementador: lo completa la etapa huecos (incidente hola-astro)
     ! grep -qE '^- \[ \] .*\[PLAN GAP\]' "task/TASK-FASE-$FASE.md" 2>/dev/null ||
       falla "la FASE-$FASE tiene tareas [PLAN GAP]: antes hay que completarlas (lanzar.sh rehacer $REPO $FASE)"
@@ -912,6 +925,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
   aceptar)
     [ -n "$FASE" ] || falla "falta la FASE"
     plantilla_al_dia || true   # una versión anterior de la plantilla de evidencias, al día (G-6)
+    rm -f .sdd/junit/arnes.xml   # lo que añadió la última re-ejecución: se calcula otra vez antes de la puerta
     # Veredictos y re-veredictos: pocos turnos que ejecutan la CLI, con el modelo barato del perfil (club: 9,47 $ con el
     # de la etapa). La ronda adversarial y el implementador siguen con el de la etapa.
     MV=$(modelo_veredictos)
@@ -921,10 +935,12 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
     # la ronda adversarial del método (verificadores independientes: el GIVEN con sus datos, el THEN entero, las
     # capturas) y hsdd_fidelidad (determinista: tests congelados, OCR de capturas, mutantes, coherencia).
     revision_independiente
+    reejecutar "$FASE"
     # Mutantes de los Must de la FASE (una vez, sobre lo que verá la persona): lo que encuentren llega a la puerta
     python3 "$ROOT/plugin/hermes-sdd/hsdd_fidelidad.py" aceptacion "$REPO" --fase "$FASE" >/dev/null 2>&1 || jq -n '{graves: 1, error: "hsdd_fidelidad falló: no hay comprobación de fidelidad"}' > ".sdd/hermes/fidelidad-$FASE.json"   # un fallo no deja valer el JSON anterior
     narrar_demo "$FASE"
     autoevaluacion
+    reejecutar "$FASE"   # otra vez solo si la autoevaluación cambió código
     P=$(puerta fase "$FASE") || falla "no se pudo abrir la puerta de la FASE-$FASE"
     fin "$RES" "Veredictos y demo de la FASE-$FASE listos" "$P" ;;
 
@@ -955,6 +971,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
       FASE=0; revision_independiente
       narrar_demo 0
     fi
+    python3 "$ROOT/plugin/hermes-sdd/hsdd_reejecucion.py" "$REPO" vale || rm -f .sdd/junit/arnes.xml   # de un código anterior
     rc=0; gate_entrega >/dev/null 2>&1 || rc=$?
     # Entrega parcial: cada FASE entregada ya pasó su puerta; aquí no se cierran huecos de lo que aún no se hizo
     if [ "$rc" != 0 ] && [ "$rc" != 3 ] && ! parcial; then
@@ -968,6 +985,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
       F=$(tr '\n' ' ' < .sdd/hermes/entrega-parcial | sed 's/ $//')
       claude_etapa acceptance "/sdd-acceptance — $ARNES Partial delivery of FASEs $F. Run the unit suite once and, for each of those FASEs whose evidence is stale or missing (\`sdd accept --fase N\` lists a «stale junit» or no report for it), its e2e journeys with SDD_FASE=N SDD_EVIDENCE_DIR=evidencias exported (each FASE writes .sdd/junit/playwright-fase-N.xml and evidencias/FASE-N/; a FASE whose evidence is fresh is not run again). Then compute the per-requirement verdicts of FASEs $F with evidence. Do not implement anything, do not touch code or tests and do not sign off."
     fi
+    reejecutar
     # Fidelidad global antes de entregar: tests congelados, capturas, mutantes de todos los Must y coherencia
     # (en una entrega parcial, sin mutantes: los de lo que aún no se hizo saldrían todos «sin comprobar»)
     python3 "$ROOT/plugin/hermes-sdd/hsdd_fidelidad.py" aceptacion "$REPO" $(parcial && echo --sin-mutantes) >/dev/null 2>&1 || jq -n '{graves: 1, error: "hsdd_fidelidad falló: no hay comprobación de fidelidad"}' > .sdd/hermes/fidelidad-global.json

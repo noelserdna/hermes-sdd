@@ -152,6 +152,7 @@ Cierre propuesto, por capas:
   `<versión>-<commit>` si está instalado), `ejecutor`, `claude_code`, `modelo` (el usado; si no consta, el pedido),
   `node` e `imagen` (la de la caja, si la hubo): un valor si todas las ejecuciones de la etapa coinciden, la lista si
   no, `null` si nadie lo dijo. `tarjeta` es `HERMES_KANBAN_TASK` o, si no llega, la tarjeta en marcha con esa orden.
+  En `aceptar` y `cierre`, `reejecucion`: lo que dio volver a pasar las pruebas y sus segundos (`docs/metodo/aceptacion.md`).
 - **`puertas.jsonl`** por proyecto, al firmar: tiempo hasta decidir, quién, si se deshizo a Jev, texto de los cambios.
 - **`estado` (`hsdd_proyectos.py estado <repo> --json`)**: lo que hoy calcula `_resumen_proyecto` + candado + puertas
   + últimas etapas. Lo usan el encargado, `/estado` y el panel.

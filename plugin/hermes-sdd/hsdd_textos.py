@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import datetime as dt
+import hashlib
 import re
 import subprocess
 import sys
@@ -1357,12 +1358,40 @@ def blockers(repo: Path, fase: str | None = None, todos: bool = False) -> list[d
                 b["decision"], b["abierto"] = d, False
             if todos or b["abierto"]:
                 out.append(b)
+    for b in _blockers_reejecucion(repo):
+        if (d := dec.get((b["fichero"], b["id"]))):
+            b["decision"], b["abierto"] = d, False
+        if todos or b["abierto"]:
+            out.append(b)
+    return out
+
+
+def _blockers_reejecucion(repo: Path) -> list[dict]:
+    """Las pruebas que fallan al volver a pasarlas el arnés (hsdd_reejecucion) y que ningún requisito de la puerta enseña
+    ya en rojo: un BLOCKER por fichero de prueba. Sin esto, una prueba rota que no cita ningún criterio no se veía."""
+    import hsdd_reejecucion
+    reg = hsdd_reejecucion.leer(repo) or {}
+    por: dict = {}
+    for x in reg.get("fallan") or []:
+        if not x.get("recogida"):
+            por.setdefault(x.get("fichero") or "", []).append(x)
+    out = []
+    for f, xs in sorted(por.items()):
+        nombres = sorted({x["test"] for x in xs})
+        num = int(hashlib.sha256("\n".join([f, *nombres]).encode()).hexdigest(), 16) % 10 ** 6
+        lineas = _leer(repo / f).splitlines() if f else []
+        corto = nombres[0].split(" > ")[-1]
+        linea = next((i for i, l in enumerate(lineas, 1) if corto and corto in l), 1)
+        dijo = "el informe del ejecutor decía que pasaba; " if any(x.get("ejecutor") == "pasa" for x in xs) else ""
+        out.append({"id": f"IF-RE-{num:06d}", "fase": reg.get("fase") or "", "fichero": f, "linea": linea, "origen": "reejecucion",
+                    "titulo": f"falla la prueba «{nombres[0]}»" + (f" y {len(nombres) - 1} más de ese fichero" if len(nombres) > 1 else ""),
+                    "frase": dijo + (xs[0].get("mensaje") or "falla dos veces seguidas"), "evidencia": "", "estado": "falla al volver a pasarla", "abierto": True})
     return out
 
 
 def bloque_blockers_prompt(repo: Path, fase: str) -> str:
     """Para la ronda adversarial de aceptar (etapa.sh): los BLOCKER abiertos de la FASE como candidatos."""
-    bs = blockers(repo, fase)
+    bs = [b for b in blockers(repo, fase) if b.get("origen") != "reejecucion"]   # esas no están en el fichero de la revisión
     if not bs:
         return ""
     lineas = "\n".join(f"- {b['id']} ({b['fichero']}:{b['linea']}) [{b['estado']}]: {b['titulo']}"
@@ -1387,6 +1416,13 @@ def _bloque_blockers(blk: list | None, enteros: int = 8) -> list[str]:
         t = f"• {b['id']}" + (f" · {_corta(b['titulo'], 110)}" if b.get("titulo") else "") + f" ({b['fichero']}:{b['linea']})"
         return t + (f"\n  {b['frase']}" if frase and b.get("frase") else "")
     lineas = [linea(b, i < enteros) for i, b in enumerate(blk)]
+    re_ = [b for b in blk if b.get("origen") == "reejecucion"]
+    if re_:   # las pruebas en rojo, con sus palabras; lo demás, como siempre
+        n = len(re_)
+        return _bloque_blockers([b for b in blk if b not in re_], enteros) + [
+            "‼️ El arnés ha vuelto a pasar las pruebas sobre este mismo código y " + ("hay una que falla" if n == 1 else f"fallan en {n} ficheros")
+            + " (dos veces seguidas):\n" + "\n".join(linea(b, i < enteros) for i, b in enumerate(re_))
+            + "\nPara aceptar así tienes que decir por qué se puede asumir (queda firmado a tu nombre); si no, ❌ Rechazar y se arregla."]
     uno = len(blk) == 1
     return [f"‼️ La revisión de código dejó {'un fallo grave (BLOCKER) sin cerrar' if uno else f'{len(blk)} fallos graves (BLOCKER) sin cerrar'}"
             f" (nadie {'lo' if uno else 'los'} ha arreglado ni descartado con un motivo):\n" + "\n".join(lineas)
@@ -1395,6 +1431,11 @@ def _bloque_blockers(blk: list | None, enteros: int = 8) -> list[str]:
 
 
 CABEZA_BLOCKER = "⛔ Los requisitos pasan su comprobación, pero la revisión de código dejó fallos graves sin cerrar (abajo)."
+CABEZA_REEJECUCION = "⛔ Los requisitos pasan su comprobación, pero hay pruebas que fallan cuando el arnés las vuelve a pasar (abajo)."
+
+
+def _cabeza_blk(blk: list) -> str:
+    return CABEZA_REEJECUCION if all(b.get("origen") == "reejecucion" for b in blk) else CABEZA_BLOCKER
 
 
 def puerta_fase(repo: Path, proyecto: str, fase: str, gate_md: str, rc: int, tests_editados: int,
@@ -1414,7 +1455,7 @@ def puerta_fase(repo: Path, proyecto: str, fase: str, gate_md: str, rc: int, tes
                   "recházala para que se corrija o, si lo que falta puede esperar, acéptala sin ello.")
     blk = blockers(Path(repo), fase)
     if blk and rc in (0, 3):   # nunca «Todo en orden» con fichas abiertas (montana8, FASE-2: el UTC)
-        cabeza = CABEZA_BLOCKER
+        cabeza = _cabeza_blk(blk)
     partes = [f"🧪 La FASE-{fase} de «{proyecto}» está lista para revisar.", cabeza]
     if (rp := _rechazo_previo(Path(repo), fase)):
         partes.append(rp)
@@ -1508,7 +1549,7 @@ def _puerta_entrega(repo: Path, proyecto: str, gate_md: str, rc: int, fases_acep
                   "que falta puede esperar, acéptala sin ello.")
     blk = blockers(Path(repo))
     if blk and rc in (0, 3):   # nunca «Todo en orden» con fichas abiertas (montana8: entregada con 18)
-        cabeza = CABEZA_BLOCKER
+        cabeza = _cabeza_blk(blk)
     partes = [f"🎁 «{proyecto}» está terminado y listo para entregar.", cabeza]
     if filas:
         partes.append("\n".join(_agrupa(_lineas_veredictos(repo, filas, rev))))
