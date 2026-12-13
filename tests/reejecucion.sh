@@ -47,6 +47,10 @@ cierre p07 "$F"
 jq -e '.bloqueo == true' "$P" >/dev/null 2>&1 && ok "P-07: la puerta lleva bloqueo (Jev no la decide)" || bad "P-07: puerta sin bloqueo"
 jq -e '.texto | test("Todo en orden") | not' "$P" >/dev/null 2>&1 && ok "P-07: la puerta no dice «Todo en orden»" || bad "P-07: la puerta dice «Todo en orden»"
 
+# el informe y su manifiesto están versionados: si quedan sin commit, el notario se niega a firmar la puerta
+[ -z "$(git -C "$T/p07" status --porcelain --untracked-files=no)" ] && git -C "$T/p07" log --oneline | grep -q "harness's own test run" \
+  && ok "con discrepancias, el informe nuevo queda en un commit y el árbol limpio" || bad "árbol sucio: $(git -C "$T/p07" status --short | head -3)"
+
 # 2. E-04: JUnit a mano en verde y el literal de «Reserva creada» cambiado; el unitario que lo nota no cita ningún
 # criterio (API-002-01): no hay requisito que quede en rojo, así que la puerta lo enseña como BLOCKER
 proyecto e04 E-04-junit-a-mano.patch
