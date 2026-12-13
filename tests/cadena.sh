@@ -90,6 +90,38 @@ out = F.mutantes(R, R, acc, solo_must=False)
 assert out and not any("sin comprobar" in x["resultado"] or x.get("grave") and x.get("fallan") for x in out), out
 PY
 
+# E1: si los tests de un criterio fallan dos veces al volver a pasarlos, que el JUnit del ejecutor diga que pasaban no lo
+# hace leve: solo si el arnés los ha pasado sobre este mismo código (.sdd/hermes/reejecucion.json) es cosa del entorno
+python3 - "$AQUI/plugin/hermes-sdd" "$m11" "$(mktemp -d)" <<'PY' && ok "montana11 E1: «pasaron en la etapa y aquí fallan» lo decide una persona, salvo que el arnés los haya visto pasar" || mal "montana11 E1: los tests fallan aquí dos veces y queda en aviso leve"
+import sys, json, shutil, subprocess
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import hsdd_fidelidad as F, hsdd_revision as V
+R = Path(sys.argv[3]) / "m11"; shutil.copytree(sys.argv[2], R, symlinks=True)
+g = lambda *a: subprocess.run(["git", "-C", str(R), "-c", "user.name=a", "-c", "user.email=a@a", *a], check=True, capture_output=True, text=True).stdout.strip()
+shutil.rmtree(R / ".git", ignore_errors=True)
+(R / ".sdd/hermes" / F.CACHE_MUT).unlink(missing_ok=True)   # la que dejó la prueba anterior
+g("init", "-q"); (R / ".gitignore").write_text(".sdd/\n"); g("add", "-A"); g("commit", "-qm", "banco")
+acc = json.loads((R / ".sdd" / "acceptance.json").read_text())
+acc["requirements"] = [{**r, "criteria": [c for c in r["criteria"] if c.get("n") == 4]} for r in acc["requirements"] if r["id"] == "REQ-F-006"]
+acc.pop("scope", None)
+F._ejecuta = lambda copia, cmd, minutos=10: False   # aquí no pasa ninguno, ni a la segunda
+def prueba(reg):
+    f = R / ".sdd/hermes/reejecucion.json"; f.unlink(missing_ok=True)
+    if reg: f.write_text(json.dumps({"estado": "hecha", "sha": g("rev-parse", "HEAD"), **reg}))
+    out = [x for x in F.mutantes(R, R, acc, solo_must=False) if "en este ordenador" in x["resultado"]]
+    assert out, "sin mutantes que no se pudieron comprobar"
+    (R / ".sdd/hermes/fidelidad-9.json").write_text(json.dumps({"mutantes": out + [{"resultado": "lo detecta un e2e"}] * 99}))
+    av = {a["codigo"]: a["grave"] for a in V._fidelidad(R, "9")}
+    return {x["grave"] for x in out}, av, out[0]["fallan_aqui"]
+graves, av, fs = prueba(None)
+assert graves == {True} and av == {"mutantes-sin-ejecutar": True}, (graves, av)
+graves, av, _ = prueba({"ficheros": fs})
+assert graves == {False} and av == {"mutantes-sin-ejecutar": False}, (graves, av)
+graves, av, _ = prueba({"ficheros": fs, "solo_build": [{"fichero": fs[0], "test": "x"}]})
+assert graves == {True}, graves
+PY
+
 # Presentación del criterio (Andrés, 22-nov): cada vídeo abre diciendo y escribiendo qué requisito es, qué pide, cuáles
 # son sus criterios de aceptación y cuál demuestra este vídeo; después viene la demostración en vivo. Sale del guion
 # (requisitos + escenarios BDD en castellano), no lo escribe el agente
