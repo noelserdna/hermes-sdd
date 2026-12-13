@@ -18,7 +18,7 @@ el cierre, antes de abrir la puerta:
 4. Evalúa con `sdd accept --junit-sha HEAD` y anota cada discrepancia.
 
 El registro: estado (hecha | no_se_pudo | no_aplica), sha, donde (caja | anfitrion), servidor (build | desarrollo),
-segundos, reusada, suites, discrepancias [{tipo: falla | no_existe | saltada | pasa, fichero, test, mensaje}], fallan (cada
+segundos, reusada, suites, ficheros (los de prueba que se pasaron), discrepancias [{tipo: falla | no_existe | saltada | pasa, fichero, test, mensaje}], fallan (cada
 prueba en rojo, con su ruta en el repo; «recogida» si un requisito de la puerta ya sale FAILING por ella; si no, hsdd_textos.blockers la enseña
 como BLOCKER), inestables, solo_build (fallan contra la app construida y pasan con el servidor del proyecto) y sin_reejecutar (lo que el ejecutor dio por bueno y aquí no se pudo volver a pasar).
 
@@ -72,6 +72,13 @@ def leer(repo: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return r if isinstance(r, dict) and (not r.get("sha") or mismo_codigo(Path(repo), r["sha"])) else None
+
+
+def respalda(repo: Path, fichero: str) -> bool:
+    """¿El arnés ha pasado entero ese fichero de test, sin ningún fallo, sobre el código de HEAD?"""
+    r = leer(Path(repo)) or {}
+    es = lambda f: bool(f) and (f == fichero or fichero.endswith("/" + f))
+    return any(es(f) for f in r.get("ficheros") or []) and not any(es(x.get("fichero")) for k in ("fallan", "solo_build") for x in r.get(k) or [])
 
 
 # ── ejecutar ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -340,7 +347,7 @@ def reejecutar(repo: Path, fase: str | None = None) -> dict:
     def ruta(f):   # Playwright escribe solo el nombre del fichero: su ruta en el repo, si no hay dos iguales
         c = [x for x in en_repo.get(Path(f).name, []) if x.endswith(f)]
         return c[0] if len(c) == 1 else f
-    reg.update(solo_build=solo_build, discrepancias=p["discrepancias"], sin_reejecutar=p["sin_reejecutar"], inestables=[{"fichero": k[0], "test": k[1]} for k in inestables],
+    reg.update(ficheros=sorted({ruta(k[0]) for k in arnes}), solo_build=solo_build, discrepancias=p["discrepancias"], sin_reejecutar=p["sin_reejecutar"], inestables=[{"fichero": k[0], "test": k[1]} for k in inestables],
                fallan=[{"fichero": ruta(k[0]), "test": k[1], "mensaje": arnes[k][1], "ejecutor": p["decia"].get(k), "recogida": k[1] in rec} for k in rojas])
     # el libro y, si algo cambia respecto a lo que escribió el ejecutor, su informe versionado
     informe = Path("acceptance") / "ACCEPTANCE-REPORT.md"

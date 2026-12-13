@@ -851,10 +851,14 @@ def mutantes(repo: Path, copia: Path, acc: dict, solo_must: bool = True, stats: 
                 base_e2e, base_uni = cache[bkey]
                 if not (base_e2e and base_uni):
                     fallan = ([*e2e] if not base_e2e else []) + ([*uni] if not base_uni else [])
-                    # Si la etapa los vio pasar (su JUnit), lo que falla es este ordenador, no los tests: aviso leve
-                    if fallan and all(_junit_pasa(repo, f) for f in fallan):
+                    # Si pasaron en la etapa, lo que falla puede ser este ordenador. Es un aviso leve solo si el arnés los ha
+                    # vuelto a pasar sobre este mismo código (hsdd_reejecucion); que lo diga el JUnit del ejecutor no basta:
+                    # fallan dos veces aquí, así que lo decide una persona
+                    import hsdd_reejecucion
+                    respaldo = all(hsdd_reejecucion.respalda(repo, f) for f in fallan)
+                    if respaldo or all(_junit_pasa(repo, f) for f in fallan):
                         out.append({**base, "resultado": "sus tests pasaron en la etapa pero fallan en este ordenador: sin comprobar",
-                                    "grave": False, "fallan_aqui": fallan})
+                                    "grave": not respaldo, "fallan_aqui": fallan})
                     else:
                         out.append({**base, "resultado": "sus tests ya fallan sin mutar nada", "grave": True, "fallan": fallan})
                     continue

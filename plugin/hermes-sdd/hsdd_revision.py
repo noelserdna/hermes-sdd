@@ -243,8 +243,10 @@ def _fidelidad(repo: Path, n: str | None) -> list:
     sin_ej = [x for x in muts if "sin comprobar" in (x.get("resultado") or "")]
     if sin_ej:
         av.append(_aviso("mutantes-sin-ejecutar", f"{len(sin_ej)} de {len(muts)} textos sin la prueba del mutante (si cambia el texto en la app, "
-                         f"¿algún test lo nota?): los tests pasaron en la etapa pero no se pudieron repetir en la copia de este ordenador",
-                         len(sin_ej) * 2 > len(muts)))
+                         f"¿algún test lo nota?): los tests pasaron en la etapa pero no se pudieron repetir en la copia de este ordenador"
+                         + (". Fallan dos veces y el arnés no los ha visto pasar sobre este código: mira si es el ordenador o son ellos"
+                            if any(x.get("grave") for x in sin_ej) else ""),
+                         len(sin_ej) * 2 > len(muts) or any(x.get("grave") for x in sin_ej)))
     fuera = [x for x in r.get("mutantes", []) if x.get("resultado") == "no está en el código"]
     if fuera:
         textos = list(dict.fromkeys(f"«{x['texto']}»" for x in fuera))
@@ -253,7 +255,7 @@ def _fidelidad(repo: Path, n: str | None) -> list:
     for x in r.get("mutantes", []):
         if x.get("grave") and x.get("fallan"):
             av.append(_aviso("tests-rotos", f"{x['req']} AC{x['ac']}: sus tests ya fallan ({', '.join(Path(e).name for e in x['fallan'])})", True))
-        elif x.get("grave"):
+        elif x.get("grave") and not x.get("fallan_aqui"):   # (esos ya van juntos en mutantes-sin-ejecutar)
             av.append(_aviso("sin-comprobar", f"{x['req']} AC{x['ac']}: si «{x['texto']}» cambia en el código, ningún test lo nota", True))
         elif x.get("e2e_sueltos"):
             av.append(_aviso("e2e-sin-enlazar", f"{x['req']} AC{x['ac']}: lo comprueba un e2e que no lo cita ({', '.join(Path(e).name for e in x['e2e_sueltos'])})"))
