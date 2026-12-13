@@ -353,8 +353,14 @@ def reejecutar(repo: Path, fase: str | None = None) -> dict:
     informe = Path("acceptance") / "ACCEPTANCE-REPORT.md"
     cambia = bool(p["discrepancias"]) and (repo / informe).is_file()
     _sdd(repo, "accept", "--json", "--junit-sha", "HEAD", *(["--fase", fase] if fase else []), *(["--report", str(informe)] if cambia else []))
-    if cambia and _git(repo, "diff", "--quiet", "--", str(informe)).returncode:
-        _git(repo, "commit", "-qm", f"docs(acceptance): verdicts with the harness's own test run at {sha[:7]}", "--", str(informe))
+    if cambia:   # el informe y su manifiesto, en un commit: con el árbol sucio el notario no firma
+        docs = [str(informe), f"acceptance/evidence-manifest-{f'FASE-{fase}' if fase else 'all'}.json"]
+        docs = [d for d in docs if (repo / d).is_file()]
+        _git(repo, "add", "--", *docs)
+        if _git(repo, "diff", "--cached", "--quiet", "--", *docs).returncode and \
+           _git(repo, "commit", "-qm", f"docs(acceptance): verdicts with the harness's own test run at {sha[:7]}", "--", *docs).returncode:
+            _git(repo, "reset", "-q", "--", *docs)   # un hook lo rechaza: el informe versionado se queda como estaba
+            _git(repo, "checkout", "-q", "--", *[d for d in docs if _git(repo, "ls-files", "--error-unmatch", d).returncode == 0])
     return reg
 
 
