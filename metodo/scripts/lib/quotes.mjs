@@ -34,6 +34,9 @@
 //               checks the message alone passes. «Nada más» is checked against the whole state read before the action.
 //   Q-05 error  an alternative of a list the GIVEN/WHEN joins with «o»/«or» ("0" o "dos") is not in the test's code:
 //               the criterion asks for every case, not one of them. A person may except it as a literal (below).
+// Per test block (JS/TS, sdd-pipeline E2), two warnings that never fail the lint — see testBlocks below:
+//   Q-06 warn   the literal is in the file (Q-03 passes) but no test whose title cites the criterion asserts it.
+//   Q-07 warn   the clause passes Q-04 but is asserted outside the tests that cite the criterion.
 // A literal a helper builds (never verbatim in the file) is a false positive: a person records
 // `sdd accept record literal-exception --req ID --ac N --literal TEXT --reason …`, which holds while the
 // requirement's text keeps its reqHash.
@@ -45,7 +48,7 @@ import { templateParts } from "../sdd-jev.mjs";
 import { says } from "./match.mjs";
 
 export const LITERAL_MODES = ["off", "warn", "enforce"];
-export const QUOTE_CODES = { missingQuote: "Q-01", staleQuote: "Q-02", missingLiteral: "Q-03", uncheckedClause: "Q-04", missingAlternative: "Q-05" };
+export const QUOTE_CODES = { missingQuote: "Q-01", staleQuote: "Q-02", missingLiteral: "Q-03", uncheckedClause: "Q-04", missingAlternative: "Q-05", unassertedLiteral: "Q-06", clauseOutsideTest: "Q-07" };
 
 /** Stack Profile `literal_gate`: off | warn | enforce; default and any other value: enforce. */
 export function literalGate(root) {
@@ -336,6 +339,180 @@ export function findQuotes(comments) {
   return out;
 }
 
+// ------------------------------------------------------------------ test blocks (Q-06, Q-07)
+// Q-03 and Q-04 look at the whole file: a test whose body is `expect(true)` passes with the literal in its title, in a
+// negated assertion or in a constant nobody asserts (analysis 11: 0 of 3). Per block, for JS/TS test files: the literal
+// must sit inside an assertion (or the `ve:` of a capture) of the test whose title — or an enclosing describe's — cites
+// the criterion. Two warnings, never errors:
+//   Q-06 warn   the literal passes Q-03 but no test citing the criterion asserts it.
+//   Q-07 warn   the clause passes Q-04 but its clause comment and assertion are not inside a test citing the criterion.
+const BLOCK_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"]);
+const BLOCK_CALL = /(?<![\w$.])(describe|context|suite|it|test|specify)((?:\s*\.\s*(?:only|skip|todo|concurrent|serial|parallel|sequential|fixme|fail|failing|describe))*)\s*\(\s*(['"`])/g;
+const NEGATED = /\.not\b|\bassert\s*\.\s*(?:not\w*|doesNot\w*)|\bt\s*\.\s*(?:not\w*|false|falsy)\b|\btoHaveCount\s*\(\s*0\s*\)|\.toBeFalsy\b|\.toBeHidden\b|\.toBeUndefined\b|\.toBeNull\b/;
+const NEGATED_AFTER = /(?<![\p{L}\p{N}])(?:appears? nowhere|nowhere|is not (?:shown|stored|visible)|no aparece|no se ve|en ning[uú]n sitio|en ninguna parte|never)(?![\p{L}\p{N}])/iu;
+const NEGATION_WORD = /(?<![\p{L}\p{N}])(?:no|not|never|nunca|sin|ningún|ninguna|ninguno|nadie|nada|without|cannot|can't|doesn't|don't|isn't|ni)(?![\p{L}\p{N}])/iu;
+
+/** End (exclusive) of the string or template literal that opens at `i`. */
+function stringEnd(src, i) {
+  const q = src[i];
+  let j = i + 1;
+  while (j < src.length && src[j] !== q) {
+    if (src[j] === "\\") { j += 2; continue; }
+    if (q === "`" && src[j] === "$" && src[j + 1] === "{") { j = closeOf(src, j + 1) + 1; continue; }
+    if (src[j] === "\n" && q !== "`") break;
+    j++;
+  }
+  return Math.min(src.length, j + 1);
+}
+/** Index of the bracket that closes the one at `i` (( [ {), skipping strings; src.length - 1 if unclosed. */
+function closeOf(src, i) {
+  let d = 0;
+  for (let j = i; j < src.length; j++) {
+    const c = src[j];
+    if (c === '"' || c === "'" || c === "`") { j = stringEnd(src, j) - 1; continue; }
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") { if (--d === 0) return j; }
+  }
+  return src.length - 1;
+}
+/** Test and describe blocks of a file's code (comments blanked): [{ kind, title, at, end, parents: [title] }]. */
+export function testBlocks(code) {
+  const raw = [];
+  for (const m of code.matchAll(BLOCK_CALL)) {
+    const open = m.index + m[0].length - 1;          // the title's quote
+    const paren = code.lastIndexOf("(", open);
+    const tEnd = stringEnd(code, open);
+    const kind = m[1] === "describe" || m[1] === "context" || m[1] === "suite" || /describe/.test(m[2]) ? "describe" : "test";
+    raw.push({ kind, title: code.slice(open + 1, tEnd - 1), at: m.index, end: closeOf(code, paren) + 1 });
+  }
+  return raw.map((b) => ({ ...b, parents: raw.filter((p) => p.kind === "describe" && p !== b && p.at < b.at && p.end >= b.end).map((p) => p.title) }));
+}
+/** End of the statement that starts at `i`: the first `;`, or line break not followed by a `.` chain, at depth 0. */
+function statementEnd(src, i, limit) {
+  for (let j = i; j < limit; j++) {
+    const c = src[j];
+    if (c === '"' || c === "'" || c === "`") { j = stringEnd(src, j) - 1; continue; }
+    if (c === "(" || c === "[" || c === "{") { j = closeOf(src, j); continue; }
+    if (c === ";" || c === ")" || c === "}" || c === "]") return j;
+    if (c === "\n" && !/^\s*[.?]/.test(src.slice(j + 1, j + 80))) return j;
+  }
+  return limit;
+}
+/** Regions of a block that assert something: [{ text, negated }] — each assertion statement, each call of an
+ *  assertion helper of the file, and each `ve:` of a capture. */
+function assertionRegions(code, block, helpers) {
+  const body = code.slice(block.at, block.end);
+  const out = [];
+  const starts = new RegExp(`${ASSERT.source}${helpers.length ? `|(?<![\\w$.])(?:${helpers.join("|")})\\s*\\(` : ""}`, "g");
+  for (const m of body.matchAll(starts)) {
+    const s = block.at + m.index;
+    const text = code.slice(s, statementEnd(code, s, block.end));
+    out.push({ text, negated: NEGATED.test(text) });
+  }
+  for (const m of body.matchAll(/(?<![\w$])ve\s*:\s*/g)) {
+    const s = block.at + m.index + m[0].length;
+    const e = /[[{(]/.test(code[s]) ? closeOf(code, s) + 1 : statementEnd(code, s, block.end);
+    out.push({ text: code.slice(s, e), negated: false });
+  }
+  return out;
+}
+/** Names the file declares whose value carries `parts` (const X = 'lit', const X = { m: 'lit' }): one level. */
+function carriers(code, parts) {
+  const out = [];
+  for (const m of code.matchAll(/(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*/g)) {
+    const s = m.index + m[0].length;
+    const e = /[[{(]/.test(code[s]) ? closeOf(code, s) + 1 : statementEnd(code, s, code.length);
+    const v = normLiteral(code.slice(s, e));
+    if (parts.every((p) => says(v, normLiteral(p)))) out.push(m[1]);
+  }
+  return out;
+}
+/** Functions of the file whose body asserts (function x(…) {…expect…}, const x = (…) => expect…). */
+function assertionHelpers(code) {
+  const out = [];
+  for (const m of code.matchAll(/(?<![\w$.])(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>/g)) {
+    const s = m.index + m[0].length;
+    let bodyEnd;
+    if (m[1]) {                                          // function x(…) { … }: the body after the parameters
+      const brace = code.indexOf("{", closeOf(code, s - 1));
+      bodyEnd = brace >= 0 ? closeOf(code, brace) + 1 : s;
+    } else {                                             // (…) => { … } or (…) => expression
+      let k = s;
+      while (/\s/.test(code[k] || "")) k++;
+      bodyEnd = code[k] === "{" ? closeOf(code, k) + 1 : statementEnd(code, k, code.length);
+    }
+    if (ASSERT.test(code.slice(s, bodyEnd))) out.push(m[1] || m[2]);
+  }
+  return [...new Set(out)];
+}
+/** Whether the criterion asks for `literal` NOT to be seen («does not see "X"», «sin "X"»): then a negated assertion
+ *  is the right one. */
+function negatedInCriterion(text, literal) {
+  const s = normLiteral(text), l = normLiteral(literal);
+  let i = s.indexOf(l);
+  while (i >= 0) {
+    const before = s.slice(Math.max(0, i - 60), i).split(/[,;.]|\b(?:THEN|ENTONCES|and|y)\b/).pop();
+    const after = s.slice(i + l.length, i + l.length + 40).split(/[,;.]|\b(?:and|y)\b/)[0];
+    if (NEGATION_WORD.test(before) || NEGATED_AFTER.test(after)) return true;
+    i = s.indexOf(l, i + 1);
+  }
+  return false;
+}
+/** The literals a test must assert (Q-06): those of requiredLiterals that are a «Se ve» text or sit in the THEN. A
+ *  literal of the GIVEN/WHEN («sends "marcar pagada"») is what the test drives, not what it checks. */
+function thenLiterals(text, sees) {
+  const s = normLiteral(text), at = thenIndex(s);
+  const shown = new Set(((sees || {}).texts || []).map((t) => normLiteral(t.text)));
+  return requiredLiterals(text, sees).filter((l) => at < 0 || shown.has(normLiteral(l.literal)) || s.indexOf(normLiteral(l.literal), at) >= 0);
+}
+/** Q-06 / Q-07 for one file: blocks that cite each criterion, and whether they assert its literals and clauses. */
+function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf, codeLines, failedLiterals, failedClauses, asserted }) {
+  const out = [];
+  if (!BLOCK_EXT.has(path.extname(file).toLowerCase())) return out;
+  const blocks = testBlocks(code).filter((b) => b.kind === "test");
+  if (!blocks.length) return out;
+  const lineAt = (i) => code.slice(0, i).split("\n").length;
+  const helpers = assertionHelpers(code);
+  const cites = (b, req, ac) => [b.title, ...b.parents].some((t) => {
+    const k = testKeys(t);
+    return k.reqAcs.some((x) => x.req === req && x.ac === ac)
+      || k.scenarios.some((sid) => (byScenario.get(sid) || []).some((x) => x.req === req && x.n === ac));
+  });
+  for (const { req, ac } of named) {
+    const mine = blocks.filter((b) => cites(b, req.id, ac));
+    if (!mine.length) continue;                          // the file names the criterion, but no test title does
+    const regions = new Map(mine.map((b) => [b, assertionRegions(code, b, helpers)]));
+    const base = { req: req.id, ac, file };
+    const first = mine[0], where = `«${first.title.slice(0, 80)}», line ${lineAt(first.at)}`;
+    for (const lit of reqTexts(req, ac)) {
+      if (failedLiterals.has(`${req.id}#${ac}#${normLiteral(lit.literal)}`)) continue;   // Q-03 already says it
+      const names = carriers(code, lit.parts);
+      const neg = negatedInCriterion(req.criteria[ac - 1], lit.literal);
+      const has = (r) => {
+        const t = normLiteral(r.text);
+        return lit.parts.every((p) => says(t, normLiteral(p))) || names.some((n) => new RegExp(`(?<![\\w$.])${n.replace(/\$/g, "\\$")}(?![\\w$])`).test(r.text));
+      };
+      if (mine.some((b) => regions.get(b).some((r) => has(r) && (!r.negated || neg)))) { asserted.add(`${req.id}#${ac}#${normLiteral(lit.literal)}`); continue; }
+      const negOnly = mine.some((b) => regions.get(b).some((r) => has(r) && r.negated));
+      out.push({ code: "Q-06", severity: "warn", ...base, line: lineAt(first.at), literal: lit.literal,
+        message: `the literal "${lit.literal}" of ${req.id} AC${ac} is in the file but no test citing the criterion asserts it (${where})${negOnly ? ": its only assertion is negated" : ""} — a title, an unused constant or a negated assertion prove nothing; put it inside the expect/assert (or the capture's ve:) of that test` });
+    }
+    for (const c of criterionClauses(req.criteria[ac - 1])) {
+      if (failedClauses.has(`${req.id}#${ac}#${c.clause}`)) continue;                     // Q-04 already says it
+      const ok = clauseQuotesOf(req.id, ac).filter((q) => answers(q.quote, c));
+      const inside = ok.some((q) => mine.some((b) => {
+        const a = lineAt(b.at), z = lineAt(b.end);
+        if (q.line < a || q.line > z) return false;
+        for (let k = q.line - 1; k < Math.min(z, q.line + 10); k++) if (ASSERT.test(codeLines[k] || "")) return true;
+        return false;
+      }));
+      if (!inside) out.push({ code: "Q-07", severity: "warn", ...base, line: ok.length ? ok[0].line : lineAt(first.at), clause: c.clause, kind: c.kind,
+        message: `the clause "${c.clause}" of ${req.id} AC${ac} is asserted in the file, but not inside a test citing the criterion (${where}): move its clause comment and assertion into that test` });
+    }
+  }
+  return out;
+}
+
 const profileList = (v) => String(v || "").split(",").map((s) => s.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
 /** The Stack Profile's test_paths (default tests). */
 export function testPathsOf(root) {
@@ -382,7 +559,7 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
   const { byScenario } = scenarioIndex(scenarios);
   const exceptions = literalExceptions(records, reqs).filter((e) => e.current);
   const files = testFiles(root, testPaths || testPathsOf(root));
-  const findings = [], pairs = [];
+  const findings = [], pairs = [], asserted = new Set();
   let filesWithPairs = 0;
   for (const f of files) {
     let text;
@@ -446,6 +623,14 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
           ...(ex ? { exception: { line: ex.line, by: ex.by, role: ex.role, reason: ex.reason } } : {}) });
       }
     }
+    const here = findings.filter((x) => x.file === f.rel);
+    findings.push(...blockFindings({
+      file: f.rel, code, byScenario, codeLines, named: [...named.values()],
+      reqTexts: (req, ac) => thenLiterals(req.criteria[ac - 1], (req.sees || [])[ac - 1]),
+      clauseQuotesOf: (req, ac) => clauseQuotes.filter((q) => q.req === req && q.ac === ac),
+      failedLiterals: new Set(here.filter((x) => x.code === "Q-03").map((x) => `${x.req}#${x.ac}#${normLiteral(x.literal)}`)),
+      failedClauses: new Set(here.filter((x) => x.code === "Q-04").map((x) => `${x.req}#${x.ac}#${x.clause}`)), asserted,
+    }));
   }
   // Q-03 per criterion, not per file: when another test of the same criterion carries the literal, the one that cites
   // the criterion without it is a warning (material-montana11, FASE-3: a unit test of REQ-F-006 AC2 lacked «Sin
@@ -460,7 +645,11 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
       x.message += ` — another test of this criterion carries it (${con.slice(0, 2).join(", ")}): a warning, not an error`;
     }
   }
-  const order = { "Q-01": 1, "Q-02": 2, "Q-03": 3, "Q-04": 4, "Q-05": 5 };
+  // Q-06 per criterion too: a unit test that checks the data (importe 6) while another test of the criterion asserts the
+  // text on screen («6,00 €») is not a test without its literal (material-montana11: 7 of 9 warnings were that)
+  for (let i = findings.length - 1; i >= 0; i--)
+    if (findings[i].code === "Q-06" && asserted.has(`${findings[i].req}#${findings[i].ac}#${normLiteral(findings[i].literal)}`)) findings.splice(i, 1);
+  const order = { "Q-01": 1, "Q-02": 2, "Q-03": 3, "Q-04": 4, "Q-05": 5, "Q-06": 6, "Q-07": 7 };
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || order[a.code] - order[b.code]);
   const count = (s) => findings.filter((x) => x.severity === s).length;
   return {

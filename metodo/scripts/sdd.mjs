@@ -66,7 +66,10 @@
 //       criterion's current text · Q-03 error, a literal of the criterion is missing from the file's code (comments do
 //       not count) · Q-04 error, a THEN clause of «stays as it was» (sigue, no cambia, nada cambia…) or «every case»
 //       (todos, ningún, all…) with no clause comment `REQ-X-NNN ACn cláusula: "…"` followed by an assertion within
-//       10 lines · Q-05 error, an alternative of a GIVEN/WHEN list joined by o/or missing from the code. Literal: text between "…", '…', «…», “…” or ‘…’, and between backticks only after THEN/ENTONCES
+//       10 lines · Q-05 error, an alternative of a GIVEN/WHEN list joined by o/or missing from the code · Q-06 warn
+//       (JS/TS), a literal of the THEN is in the file but no test whose title (or describe) cites the criterion has it
+//       inside an assertion or a capture's `ve:` (a title, an unused constant or a negated assertion do not count) ·
+//       Q-07 warn, a Q-04 clause asserted outside the tests that cite the criterion. Literal: text between "…", '…', «…», “…” or ‘…’, and between backticks only after THEN/ENTONCES
 //       (a backtick span before it is the command or route the test drives). A literal-exception record turns a Q-03
 //       into `excepted`. Prints `file:line Q-0N REQ-X-NNN ACn message` and a summary; --json {findings[{code, severity,
 //       req, ac, file, line, literal?, quote?, exception?, message}], summary}. Exit 1 on any error not excepted.
