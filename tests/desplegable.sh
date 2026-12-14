@@ -53,4 +53,42 @@ CI=$(sed -n '/^  cierre)$/,/;;$/p' "$ROOT/etapa.sh")
 d=$(grep -n '^    desplegable' <<< "$CI" | head -1 | cut -d: -f1); g=$(grep -n 'gate_entrega' <<< "$CI" | head -1 | cut -d: -f1)
 [ -n "$d" ] && [ -n "$g" ] && [ "$d" -lt "$g" ] && [ "$(grep -c '^ *desplegable' <<< "$CI")" = 1 ] \
   && ok "el cierre comprueba el arranque antes de medir, y una sola vez" || bad "orden del cierre: desplegable $d, gate $g"
+
+# Instalación limpia y primer acceso desde cero (E2): una app con cuentas tiene que decir en el README cómo se crea la
+# primera (o cómo se entra la primera vez), y ese paso tiene que funcionar en la copia limpia. montana12 (banco) no lo
+# dice: no hay forma de crear al encargado ni a la junta salvo el sembrador de la demo (análisis 11, M3a). Va aparte de
+# «ok» (no dispara la pasada de arreglo del cierre) y la puerta de entrega lo enseña como aviso grave.
+BANCO="$ROOT/tests/fixtures/banco"
+pa() { python3 -c 'import json,sys; sys.path.insert(0, sys.argv[1]); import hsdd_desplegable as h; from pathlib import Path; print(json.dumps(h.primer_acceso(Path(sys.argv[2]), ejecutar=False), ensure_ascii=False))' "$(dirname "$D")" "$1" 2>&1; }
+o=$(pa "$BANCO/material-montana12")
+jq -e '.ok == false and (.fallos | any(test("primera cuenta")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "montana12 (banco): tiene cuentas y el README no dice cómo crear la primera → primer acceso en rojo" || bad "montana12 primer acceso: $o"
+for p in material-montana10 material-montana11; do
+  o=$(pa "$BANCO/$p")
+  jq -e '.ok == true and (.paso | length > 0)' <<< "$o" >/dev/null 2>&1 && ok "$p (banco): el README dice cómo crear la primera cuenta" || bad "$p primer acceso: $o"
+done
+# en la copia limpia se ejecuta el paso del README; si falla, rojo
+cuentas() {  # cuentas <dir> <orden del paso>
+  app "$1" "process.env.HOST || '0.0.0.0'"; mkdir -p "$1/src" "$1/scripts"
+  echo "export const hash = (contrasena) => 'scrypt:' + contrasena.length;" > "$1/src/cuentas.js"
+  printf 'require("fs").mkdirSync("data",{recursive:true});\nif(!process.env.ADMIN_CORREO) process.exit(3);\nrequire("fs").writeFileSync("data/cuentas.json","[1]");\n' > "$1/scripts/alta.js"
+  echo '{"name":"x","private":true,"scripts":{"start":"node server.js","alta":"node scripts/alta.js"}}' > "$1/package.json"
+  printf '# x\n\n## Arrancar\n\n    npm install\n    npm start\n\n## Primera cuenta del administrador\n\n```bash\n%s\n```\n' "$2" > "$1/README.md"
+  printf '.sdd/\nnode_modules/\ndata/\n' > "$1/.gitignore"
+  ( cd "$1" && git init -q -b main && git -c user.email=t@t -c user.name=t add -A && git -c user.email=t@t -c user.name=t commit -qm x )
+}
+cuentas "$T/alta" 'ADMIN_CORREO=ana@club.test npm run alta'
+o=$(python3 "$D" "$T/alta")
+jq -e '.ok == true and .primer_acceso.ok == true and (.primer_acceso.hecho | any(test("npm run alta")))' <<< "$o" >/dev/null 2>&1 && [ ! -e "$T/alta/data" ] \
+  && ok "copia limpia: el paso del README que crea la primera cuenta se ejecuta allí (no en el repo) y funciona" || bad "alta: $o"
+cuentas "$T/altamal" 'npm run alta'
+o=$(python3 "$D" "$T/altamal")
+jq -e '.ok == true and .primer_acceso.ok == false and (.primer_acceso.fallos | any(test("npm run alta")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "el paso del README para la primera cuenta falla en la copia limpia → primer acceso en rojo, sin tocar «ok»" || bad "altamal: $o"
+# la puerta de entrega lo enseña como aviso grave
+RV="$(dirname "$D")/hsdd_revision.py"; mkdir -p "$T/rev/.sdd/hermes"
+echo '{"ok": true, "fallos": [], "hecho": [], "primer_acceso": {"ok": false, "fallos": ["la app tiene cuentas y el README no dice cómo crear la primera cuenta"]}}' > "$T/rev/.sdd/hermes/desplegable.json"
+o=$(cd "$(dirname "$D")" && python3 -c 'import json,sys,hsdd_revision as r; print(json.dumps(r._desplegable(sys.argv[1]), ensure_ascii=False))' "$T/rev" 2>&1)
+jq -e 'any(.[]; .codigo == "sin-primer-acceso" and .grave == true)' <<< "$o" >/dev/null 2>&1 \
+  && ok "puerta de entrega: sin primer acceso desde cero es aviso grave" || bad "revisión: $o"
 exit $fail
