@@ -335,11 +335,15 @@ def _desplegable(repo) -> list:
         d = json.loads(f.read_text())
     except Exception:
         return [_aviso("desplegable-sin-comprobar", "No se comprobó que la app arranque como en producción (el cierre no dejó .sdd/hermes/desplegable.json)")]
+    # Instalación limpia: con cuentas, el README dice cómo crear la primera y ese paso funciona (montana12 no lo tenía)
+    pa = d.get("primer_acceso") or {}
+    acceso = [_aviso("sin-primer-acceso", "Instalada desde cero, nadie puede entrar: " + "; ".join(pa.get("fallos") or []), True)] \
+        if pa.get("ok") is False else []
     if d.get("ok") is True:
-        return []
+        return acceso
     if d.get("ok") is None:
         return [_aviso("desplegable-sin-comprobar", f"No se comprobó que la app arranque como en producción: {d.get('motivo', '')}")]
-    return [_aviso("no-desplegable", "La app no está lista para desplegar: " + "; ".join(d.get("fallos") or []), True)]
+    return [_aviso("no-desplegable", "La app no está lista para desplegar: " + "; ".join(d.get("fallos") or []), True)] + acceso
 
 
 def _reejecucion(repo: Path) -> list:

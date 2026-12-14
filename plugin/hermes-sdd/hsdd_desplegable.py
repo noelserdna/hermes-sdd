@@ -8,6 +8,8 @@ entrega sola una app que no arranca).
   python3 hsdd_desplegable.py <repo>   → {"ok": true|false|null, "fallos": [...], "hecho": [...], "url": …}
 
 ok null: no se sabe arrancar este tipo de proyecto (hoy, solo Node con package.json).
+primer_acceso: {"ok", "fallos", "hecho", "paso"}: si la app tiene cuentas, el README dice cómo crear la primera y, en la
+copia limpia, ese paso funciona (no cambia «ok»; la puerta de entrega lo enseña como aviso grave).
 Proyecto Node: README.md que diga cómo arrancarla; script `start`; si hay `build`, se construye; `npm start` con
 PORT libre, HOST=0.0.0.0 y NODE_ENV=production tiene que responder por HTTP en ese puerto y no escuchar solo en
 localhost. Un proyecto puede desactivarla con `"desplegable": false` en .sdd/hermes/hermes-sdd.json.
@@ -61,6 +63,140 @@ def _solo_local(puerto: int) -> bool | None:
     return all(d.startswith(("127.", "[::1]", "localhost")) for d in dirs)
 
 
+# ------------------------------------------------------------------ primer acceso desde cero
+# montana12 constaba Must 13/13 y no se podía usar desde cero: nada creaba al encargado ni a la junta, salvo el sembrador
+# de la demo (análisis 11; auditoría ciega M3a). Una app con cuentas tiene que decir en su README cómo se crea la primera
+# (o con qué se entra la primera vez), y en la copia limpia ese paso tiene que funcionar. Va aparte de «ok»: no dispara
+# la pasada de arreglo del cierre (podría dar falsos rojos) y la puerta de entrega lo enseña como aviso grave.
+CUENTAS = re.compile(r"scrypt|bcrypt|argon2|pbkdf2|contrase[ñn]a|password|passwd", re.I)
+DIRS_CODIGO = ("src", "server", "app", "lib", "api", "backend")
+EXT_CODIGO = {".js", ".mjs", ".cjs", ".ts", ".mts", ".jsx", ".tsx", ".vue", ".svelte", ".py", ".rb", ".go", ".php"}
+SECCION_ACCESO = re.compile(r"cuenta|usuari|encargad|administr|\badmin|primer|inicial|semilla|\bseed|\balta\b|acceso|"
+                            r"credencial|account|\buser|sign ?up|registr|login|entrar", re.I)
+# órdenes de instalar, probar o arrancar: no crean la primera cuenta
+BASICA = re.compile(r"^(?:npm (?:ci|install|i|test|t|start|run (?:build|start|dev|test|lint|preview|format|typecheck|"
+                    r"test:\S+|e2e\S*|serve))\b|npx (?:playwright|vitest|eslint|vite|prettier)\b|(?:yarn|pnpm)(?: (?:install|"
+                    r"build|start|dev|test|lint))?$|cd\b|git\b|open\b|curl\b)")
+PERMITIDAS = {"npm", "npx", "node", "yarn", "pnpm", "cp", "mkdir"}
+CREDENCIAL_EN_TEXTO = re.compile(r"(?:usuari[oa]|correo|e-?mail|user)\W[^\n]{0,80}(?:contrase[ñn]a|password|clave)", re.I)
+ESPERA_PASO_S = 120
+CLAVE_DE_PRUEBA = "Hsdd-Prueba-2026!"
+
+
+def _tiene_cuentas(repo: Path) -> str | None:
+    """Fichero de código (no de pruebas) que maneja contraseñas, o None si la app no tiene cuentas."""
+    candidatos = [p for p in sorted(repo.glob("*")) if p.is_file() and p.suffix in EXT_CODIGO]
+    for d in DIRS_CODIGO:
+        if (repo / d).is_dir():
+            candidatos += [p for p in sorted((repo / d).rglob("*")) if p.is_file() and p.suffix in EXT_CODIGO
+                           and not {"node_modules", "dist", "build", "test", "tests", "__tests__"} & set(p.relative_to(repo).parts)]
+    for p in candidatos[:3000]:
+        try:
+            if CUENTAS.search(p.read_text(errors="replace")[:400_000]):
+                return str(p.relative_to(repo))
+        except OSError:
+            continue
+    return None
+
+
+def _secciones(texto: str) -> list[dict]:
+    """El README por secciones: [{titulo, prosa, bloques: [[orden, …]]}]; un bloque es un ``` o un sangrado de 4."""
+    secs, cur = [], {"titulo": "", "prosa": "", "bloques": []}
+    lineas, i = texto.splitlines(), 0
+    while i < len(lineas):
+        l = lineas[i]
+        if l.lstrip().startswith("```"):
+            j = i + 1
+            while j < len(lineas) and not lineas[j].lstrip().startswith("```"):
+                j += 1
+            cur["bloques"].append(lineas[i + 1:j]); i = j + 1; continue
+        if l.startswith(("    ", "\t")) and l.strip() and (i == 0 or not lineas[i - 1].strip() or lineas[i - 1].startswith(("    ", "\t"))):
+            j = i
+            while j < len(lineas) and (lineas[j].startswith(("    ", "\t")) or not lineas[j].strip()):
+                j += 1
+            cur["bloques"].append([x.strip() for x in lineas[i:j] if x.strip()]); i = j; continue
+        if re.match(r"#{1,6}\s", l):
+            secs.append(cur); cur = {"titulo": l.lstrip("#").strip(), "prosa": "", "bloques": []}
+        else:
+            cur["prosa"] += l + "\n"
+        i += 1
+    secs.append(cur)
+    return secs
+
+
+def _ordenes(bloque: list[str]) -> list[str]:
+    """Órdenes de un bloque: une las líneas que acaban en «\\», quita el «$ » del prompt y los comentarios."""
+    out, acc = [], ""
+    for l in bloque:
+        l = re.sub(r"^\s*\$\s+", "", l.rstrip())
+        if l.endswith("\\"):
+            acc += l[:-1] + " "; continue
+        l = (acc + l).strip(); acc = ""
+        l = re.sub(r"\s+#.*$", "", l) if not l.startswith("#") else ""
+        if l:
+            out.append(l)
+    return out
+
+
+def _sin_variables(orden: str) -> str:
+    return re.sub(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)+", "", orden).strip()
+
+
+def _es_basica(orden: str) -> bool:
+    return all(BASICA.match(_sin_variables(p.strip())) or not p.strip() for p in re.split(r"&&|\|\||;", orden))
+
+
+def primer_acceso(repo: Path, ejecutar: bool = False, entorno: dict | None = None) -> dict:
+    """¿Puede alguien entrar por primera vez en la app recién instalada?
+    → {"ok": True|False, "fallos": [...], "hecho": [...], "paso": [órdenes del README], "motivo"?}
+    Sin cuentas en el código: ok. Con cuentas: el README tiene que tener una sección de la primera cuenta (o del primer
+    acceso) con su orden o con las credenciales; con `ejecutar` (solo en la copia limpia) la orden se ejecuta allí."""
+    repo = Path(repo)
+    donde = _tiene_cuentas(repo)
+    if not donde:
+        return {"ok": True, "fallos": [], "hecho": ["la app no tiene cuentas: se entra sin crear nada"], "paso": []}
+    readme = next((p for p in (repo / "README.md", repo / "readme.md", repo / "README") if p.exists()), None)
+    texto = readme.read_text(errors="replace") if readme else ""
+    paso, credenciales, seccion = [], False, ""
+    for s in _secciones(texto):
+        if not SECCION_ACCESO.search(s["titulo"] + "\n" + s["prosa"]):
+            continue
+        ordenes = [o for b in s["bloques"] for o in _ordenes(b) if not _es_basica(o)]
+        if ordenes:
+            paso, seccion = ordenes, s["titulo"]; break
+        if not credenciales and CREDENCIAL_EN_TEXTO.search(s["prosa"]):
+            credenciales, seccion = True, s["titulo"]
+    if not paso and not credenciales:
+        return {"ok": False, "paso": [], "hecho": [], "fallos": [
+            f"la app tiene cuentas (contraseñas en {donde}) y el README no dice cómo crear la primera cuenta ni con qué se "
+            "entra la primera vez: instalada desde cero, nadie puede usarla"]}
+    if not paso:
+        return {"ok": True, "fallos": [], "paso": [], "hecho": [f"el README da con qué se entra la primera vez («{seccion}»)"]}
+    hecho = [f"el README dice cómo crear la primera cuenta («{seccion}»): " + " ; ".join(paso)]
+    if not ejecutar:
+        return {"ok": True, "fallos": [], "hecho": hecho, "paso": paso}
+    # Solo órdenes de Node o de copiar ficheros dentro de la copia: el README lo escribió el agente
+    raras = [o for o in paso for p in re.split(r"&&|\|\||;|\|", o) if p.strip()
+             and ((_sin_variables(p).split() or [""])[0] not in PERMITIDAS
+                  or re.search(r"(?:^|\s)(?:/|~|\.\.)", _sin_variables(p)))]
+    if raras:
+        return {"ok": True, "fallos": [], "paso": paso, "hecho": hecho + [f"no ejecutado en la copia limpia (orden no permitida: {raras[0][:120]})"]}
+    env = {**(entorno or os.environ), "CI": "1"}
+    for v in re.findall(r"\b([A-Z][A-Z0-9_]*(?:CONTRASE[NÑ]A|PASSWORD|PASS|CLAVE|SECRET)[A-Z0-9_]*)\b", texto):
+        env.setdefault(v, CLAVE_DE_PRUEBA)
+    orden = " && ".join(f"( {o} )" for o in paso)
+    try:
+        r = subprocess.run(["bash", "-c", orden], cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=ESPERA_PASO_S)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "paso": paso, "hecho": hecho, "fallos": [f"crear la primera cuenta como dice el README ({' ; '.join(paso)[:200]}) tarda más de {ESPERA_PASO_S} s"]}
+    if r.returncode != 0:
+        return {"ok": False, "paso": paso, "hecho": hecho, "fallos": [
+            f"crear la primera cuenta como dice el README falla en una copia limpia ({' ; '.join(paso)[:200]}, salida {r.returncode}): "
+            + (r.stderr or r.stdout).strip()[-300:]]}
+    return {"ok": True, "fallos": [], "paso": paso, "hecho": hecho + [f"en la copia limpia funciona: {' ; '.join(paso)[:200]}"]}
+
+
 def comprobar(repo: Path) -> dict:
     """Comprueba el despliegue en una copia limpia del commit (git clone de HEAD en un temporal), como haría quien la
     despliega: `npm ci` (o `npm install` sin lockfile), build si lo hay y start. Nunca en el repo: taller2, el `build`
@@ -91,6 +227,13 @@ def comprobar(repo: Path) -> dict:
 
 
 def _comprobar_en(repo: Path, original: Path) -> dict:
+    res = _comprobar_base(repo, original)
+    if res.get("ok") is not None and "primer_acceso" not in res:   # se paró antes: lo que diga el README, sin ejecutar
+        res["primer_acceso"] = primer_acceso(repo, ejecutar=False)
+    return res
+
+
+def _comprobar_base(repo: Path, original: Path) -> dict:
     conf = {}
     try:
         conf = json.loads((repo / ".sdd/hermes/hermes-sdd.json").read_text())
@@ -143,6 +286,8 @@ def _comprobar_en(repo: Path, original: Path) -> dict:
         except subprocess.TimeoutExpired:
             fallos.append(f"«npm run build» tarda más de {ESPERA_BUILD_S} s")
             return {"ok": False, "fallos": fallos, "hecho": hecho}
+    # La primera cuenta, como diría el README, antes de arrancar (como quien la instala); solo en la copia limpia
+    pa = primer_acceso(repo, ejecutar=Path(repo).resolve() != Path(original).resolve())
     puerto = _puerto_libre()
     url = f"http://127.0.0.1:{puerto}/"
     log = original / ".sdd/hermes/desplegable.log"
@@ -178,7 +323,7 @@ def _comprobar_en(repo: Path, original: Path) -> dict:
                 os.killpg(p.pid, signal.SIGKILL)
             except Exception:
                 pass
-    return {"ok": not fallos, "fallos": fallos, "hecho": hecho, "url": url}
+    return {"ok": not fallos, "fallos": fallos, "hecho": hecho, "url": url, "primer_acceso": pa}
 
 
 if __name__ == "__main__":
