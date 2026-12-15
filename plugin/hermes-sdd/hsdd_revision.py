@@ -341,8 +341,9 @@ def _desplegable(repo) -> list:
         if pa.get("ok") is False else []
     if d.get("ok") is True:
         return acceso
-    if d.get("ok") is None:
-        return [_aviso("desplegable-sin-comprobar", f"No se comprobó que la app arranque como en producción: {d.get('motivo', '')}")]
+    if d.get("ok") is None:   # sin caja no se ejecuta el código del proyecto en el anfitrión (E2b): no saberlo es grave
+        return [_aviso("desplegable-sin-comprobar", f"No se comprobó que la app arranque como en producción: {d.get('motivo', '')}",
+                       bool(d.get("sin_caja")))] + acceso
     return [_aviso("no-desplegable", "La app no está lista para desplegar: " + "; ".join(d.get("fallos") or []), True)] + acceso
 
 

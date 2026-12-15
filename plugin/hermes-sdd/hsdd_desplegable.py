@@ -7,7 +7,11 @@ entrega sola una app que no arranca).
 
   python3 hsdd_desplegable.py <repo>   → {"ok": true|false|null, "fallos": [...], "hecho": [...], "url": …}
 
-ok null: no se sabe arrancar este tipo de proyecto (hoy, solo Node con package.json).
+ok null: no se sabe arrancar este tipo de proyecto (hoy, solo Node con package.json), o no hay caja («sin_caja»).
+Dónde: instalar, construir, el primer acceso y arrancar ejecutan código que escribió el agente (scripts de ciclo de vida de
+npm, el build, npm start, la orden del README), así que corren en la caja (la imagen de executors/caja.sh, sin token ni
+acceso a ~/.hermes: templates/caja/desplegable.sh), como la re-ejecución de las pruebas (hsdd_reejecucion). Sin caja
+no se ejecuta nada en este ordenador: sale «sin comprobar» (ok null, sin_caja) y la puerta lo enseña como aviso grave.
 primer_acceso: {"ok", "fallos", "hecho", "paso"}: si la app tiene cuentas, el README dice cómo crear la primera y, en la
 copia limpia, ese paso funciona (no cambia «ok»; la puerta de entrega lo enseña como aviso grave).
 Proyecto Node: README.md que diga cómo arrancarla; script `start`; si hay `build`, se construye; `npm start` con
@@ -20,13 +24,10 @@ import json
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 ESPERA_ARRANQUE_S = 40
@@ -39,28 +40,22 @@ def _puerto_libre() -> int:
         return s.getsockname()[1]
 
 
-def _responde(url: str) -> int | None:
-    try:
-        with urllib.request.urlopen(url, timeout=3) as r:
-            return r.status
-    except urllib.error.HTTPError as e:   # 404 en «/» también es una app que responde
-        return e.code
-    except Exception:
-        return None
-
-
-def _solo_local(puerto: int) -> bool | None:
-    """True si todo lo que escucha en el puerto es 127.0.0.1/::1; None si no se puede saber (sin lsof)."""
-    if not shutil.which("lsof"):
-        return None
-    try:
-        out = subprocess.run(["lsof", "-nP", f"-iTCP:{puerto}", "-sTCP:LISTEN"], capture_output=True, text=True, timeout=10).stdout
-    except Exception:
-        return None
-    dirs = [l.split()[8] for l in out.splitlines()[1:] if len(l.split()) > 8]
-    if not dirs:
-        return None
-    return all(d.startswith(("127.", "[::1]", "localhost")) for d in dirs)
+def _solo_local(salida: Path, puerto: int) -> bool | None:
+    """True si todo lo que escucha en el puerto es 127.0.0.1/::1, según lo que dejó la caja (/proc/net/tcp* o lsof);
+    None si no se puede saber."""
+    dirs = []
+    f = salida / "escucha"
+    if f.is_file():   # «sl local_address rem_address st …»: dirección en hex (IPv4 al revés), st 0A = LISTEN
+        for l in f.read_text(errors="replace").splitlines():
+            c = l.split()
+            if len(c) > 3 and ":" in c[1] and c[3] == "0A" and int(c[1].rsplit(":", 1)[1], 16) == puerto:
+                dirs.append(c[1].rsplit(":", 1)[0])
+        return all(d.endswith("7F") or d == "00000000000000000000000001000000" for d in dirs) if dirs else None
+    f = salida / "escucha.lsof"
+    if f.is_file():
+        dirs = [l.split()[8] for l in f.read_text(errors="replace").splitlines()[1:] if len(l.split()) > 8]
+        return all(d.startswith(("127.", "[::1]", "localhost")) for d in dirs) if dirs else None
+    return None
 
 
 # ------------------------------------------------------------------ primer acceso desde cero
@@ -146,11 +141,23 @@ def _es_basica(orden: str) -> bool:
     return all(BASICA.match(_sin_variables(p.strip())) or not p.strip() for p in re.split(r"&&|\|\||;", orden))
 
 
-def primer_acceso(repo: Path, ejecutar: bool = False, entorno: dict | None = None) -> dict:
-    """¿Puede alguien entrar por primera vez en la app recién instalada?
-    → {"ok": True|False, "fallos": [...], "hecho": [...], "paso": [órdenes del README], "motivo"?}
+def claves_del_readme(texto: str) -> list[str]:
+    """Las variables de contraseña que nombra el README: reciben una clave de prueba al ejecutar el paso."""
+    return sorted(set(re.findall(r"\b([A-Z][A-Z0-9_]*(?:CONTRASE[NÑ]A|PASSWORD|PASS|CLAVE|SECRET)[A-Z0-9_]*)\b", texto)))
+
+
+def no_permitida(paso: list[str]) -> str | None:
+    """La primera orden del paso que no es de Node ni de copiar ficheros dentro de la copia (el README lo escribió el agente)."""
+    return next((o for o in paso for p in re.split(r"&&|\|\||;|\|", o) if p.strip()
+                 and ((_sin_variables(p).split() or [""])[0] not in PERMITIDAS
+                      or re.search(r"(?:^|\s)(?:/|~|\.\.)", _sin_variables(p)))), None)
+
+
+def primer_acceso(repo: Path) -> dict:
+    """¿Puede alguien entrar por primera vez en la app recién instalada? (solo lee: el paso lo ejecuta la caja)
+    → {"ok": True|False, "fallos": [...], "hecho": [...], "paso": [órdenes del README]}
     Sin cuentas en el código: ok. Con cuentas: el README tiene que tener una sección de la primera cuenta (o del primer
-    acceso) con su orden o con las credenciales; con `ejecutar` (solo en la copia limpia) la orden se ejecuta allí."""
+    acceso) con su orden o con las credenciales."""
     repo = Path(repo)
     donde = _tiene_cuentas(repo)
     if not donde:
@@ -172,36 +179,27 @@ def primer_acceso(repo: Path, ejecutar: bool = False, entorno: dict | None = Non
             "entra la primera vez: instalada desde cero, nadie puede usarla"]}
     if not paso:
         return {"ok": True, "fallos": [], "paso": [], "hecho": [f"el README da con qué se entra la primera vez («{seccion}»)"]}
-    hecho = [f"el README dice cómo crear la primera cuenta («{seccion}»): " + " ; ".join(paso)]
-    if not ejecutar:
-        return {"ok": True, "fallos": [], "hecho": hecho, "paso": paso}
-    # Solo órdenes de Node o de copiar ficheros dentro de la copia: el README lo escribió el agente
-    raras = [o for o in paso for p in re.split(r"&&|\|\||;|\|", o) if p.strip()
-             and ((_sin_variables(p).split() or [""])[0] not in PERMITIDAS
-                  or re.search(r"(?:^|\s)(?:/|~|\.\.)", _sin_variables(p)))]
-    if raras:
-        return {"ok": True, "fallos": [], "paso": paso, "hecho": hecho + [f"no ejecutado en la copia limpia (orden no permitida: {raras[0][:120]})"]}
-    env = {**(entorno or os.environ), "CI": "1"}
-    for v in re.findall(r"\b([A-Z][A-Z0-9_]*(?:CONTRASE[NÑ]A|PASSWORD|PASS|CLAVE|SECRET)[A-Z0-9_]*)\b", texto):
-        env.setdefault(v, CLAVE_DE_PRUEBA)
-    orden = " && ".join(f"( {o} )" for o in paso)
-    try:
-        r = subprocess.run(["bash", "-c", orden], cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=ESPERA_PASO_S)
-    except subprocess.TimeoutExpired:
+    return {"ok": True, "fallos": [], "paso": paso, "hecho": [f"el README dice cómo crear la primera cuenta («{seccion}»): " + " ; ".join(paso)]}
+
+
+def _acceso_hecho(pa: dict, rc: str | None, log: str) -> dict:
+    """El primer acceso con lo que pasó al ejecutar su paso en la caja (rc None: no se llegó a ejecutar)."""
+    paso, hecho = pa["paso"], pa["hecho"]
+    if rc is None:
+        return pa
+    if rc == "124":
         return {"ok": False, "paso": paso, "hecho": hecho, "fallos": [f"crear la primera cuenta como dice el README ({' ; '.join(paso)[:200]}) tarda más de {ESPERA_PASO_S} s"]}
-    if r.returncode != 0:
+    if rc != "0":
         return {"ok": False, "paso": paso, "hecho": hecho, "fallos": [
-            f"crear la primera cuenta como dice el README falla en una copia limpia ({' ; '.join(paso)[:200]}, salida {r.returncode}): "
-            + (r.stderr or r.stdout).strip()[-300:]]}
+            f"crear la primera cuenta como dice el README falla en una copia limpia ({' ; '.join(paso)[:200]}, salida {rc}): " + log.strip()[-300:]]}
     return {"ok": True, "fallos": [], "paso": paso, "hecho": hecho + [f"en la copia limpia funciona: {' ; '.join(paso)[:200]}"]}
 
 
 def comprobar(repo: Path) -> dict:
     """Comprueba el despliegue en una copia limpia del commit (git clone de HEAD en un temporal), como haría quien la
-    despliega: `npm ci` (o `npm install` sin lockfile), build si lo hay y start. Nunca en el repo: taller2, el `build`
-    del proyecto hacía `npm install` y, en macOS, reescribía el package-lock.json que generó la caja (Linux); el notario
-    se negó luego a firmar con el árbol sucio."""
+    despliega: `npm ci` (o `npm install` sin lockfile), build si lo hay, la primera cuenta y start. Nunca en el repo:
+    taller2, el `build` del proyecto hacía `npm install` y, en macOS, reescribía el package-lock.json que generó la caja
+    (Linux); el notario se negó luego a firmar con el árbol sucio. Y nunca en este ordenador: en la caja (E2b)."""
     import tempfile
     repo = Path(repo)
     conf = {}
@@ -213,27 +211,68 @@ def comprobar(repo: Path) -> dict:
         return {"ok": None, "fallos": [], "hecho": [], "motivo": "desactivada en .sdd/hermes/hermes-sdd.json"}
     if not (repo / "package.json").exists():
         return {"ok": None, "fallos": [], "hecho": [], "motivo": "no es un proyecto Node: no sé arrancarlo"}
-    if not (repo / ".git").exists():
-        return _comprobar_en(repo, repo)
     with tempfile.TemporaryDirectory(prefix="hsdd-despliegue-") as tmp:
         copia = Path(tmp) / "app"
-        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(copia)], capture_output=True, text=True)
-        if r.returncode != 0:
-            return {"ok": False, "fallos": ["no se pudo copiar el commit para probar el despliegue: " + r.stderr.strip()[-200:]], "hecho": []}
-        res = _comprobar_en(copia, repo)
-        if res.get("ok") is not None:
+        if (repo / ".git").exists():
+            r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(copia)], capture_output=True, text=True)
+            if r.returncode != 0:
+                return {"ok": False, "fallos": ["no se pudo copiar el commit para probar el despliegue: " + r.stderr.strip()[-200:]], "hecho": []}
+            subprocess.run(["git", "-C", str(copia), "remote", "remove", "origin"], capture_output=True)
+        else:   # sin git: lo que hay, sin node_modules
+            shutil.copytree(repo, copia, symlinks=True, ignore=shutil.ignore_patterns("node_modules", ".git"))
+        res = _comprobar_en(copia, repo, Path(tmp))
+        if res.get("ok") is not None and (repo / ".git").exists():
             res["hecho"] = ["en una copia limpia del commit"] + res.get("hecho", [])
         return res
 
 
-def _comprobar_en(repo: Path, original: Path) -> dict:
-    res = _comprobar_base(repo, original)
+def _comprobar_en(copia: Path, original: Path, tmp: Path) -> dict:
+    res = _comprobar_base(copia, original, tmp)
     if res.get("ok") is not None and "primer_acceso" not in res:   # se paró antes: lo que diga el README, sin ejecutar
-        res["primer_acceso"] = primer_acceso(repo, ejecutar=False)
+        res["primer_acceso"] = primer_acceso(copia)
     return res
 
 
-def _comprobar_base(repo: Path, original: Path) -> dict:
+SIN_CAJA = ("sin comprobar: no hay caja (Docker o Apple container con la imagen de executors/caja.sh) y la comprobación no "
+            "ejecuta en este ordenador el código del proyecto (npm install, build, npm start, el primer acceso): podría leer "
+            "la clave del notario y el token")
+
+
+def _caja(original: Path, copia: Path, tmp: Path, entorno: dict) -> tuple[Path, str | None, str]:
+    """Corre templates/caja/desplegable.sh en la caja sobre la copia → (salida, error, dónde)."""
+    from hsdd_reejecucion import RAIZ, caja
+    c = caja(original)
+    sal = tmp / "salida"
+    sal.mkdir(exist_ok=True)
+    if not c:
+        return sal, SIN_CAJA, ""
+    cache = Path(os.environ.get("HERMES_SDD_CAJA_CACHE") or Path.home() / ".cache" / "hermes-sdd-caja")
+    cache.mkdir(parents=True, exist_ok=True)
+    nombre = f"sdd-despliegue-{os.getpid()}"
+    orden = [c[0], "run", "--rm", "--name", nombre, "-m", os.environ.get("HERMES_SDD_CAJA_MEMORIA") or "3G",
+             "--cpus", os.environ.get("HERMES_SDD_CAJA_CPUS") or "3", "-v", f"{copia}:/proyecto",
+             "--mount", f"type=bind,source={RAIZ},target=/arnes,readonly", "-v", f"{cache}:/cache", "-v", f"{sal}:/salida",
+             *[x for k, v in entorno.items() for x in ("-e", f"{k}={v}")], c[1], "bash", "/arnes/templates/caja/desplegable.sh"]
+    tope = 2 * ESPERA_BUILD_S + ESPERA_PASO_S + ESPERA_ARRANQUE_S + 120
+    try:
+        r = subprocess.run(orden, cwd=tmp, capture_output=True, text=True, timeout=tope)
+        err = None if (sal / "instalar.rc").is_file() else "la caja no arrancó: " + (r.stderr or r.stdout).strip()[-300:]
+    except subprocess.TimeoutExpired:
+        err = f"la comprobación en la caja pasó de su tope ({tope} s)"
+    finally:
+        subprocess.run([c[0], "stop" if c[0] == "container" else "kill", nombre], capture_output=True)
+        subprocess.run([c[0], "rm", "-f", nombre], capture_output=True)
+    return sal, err, c[0]
+
+
+def _leer(f: Path) -> str:
+    try:
+        return f.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+def _comprobar_base(repo: Path, original: Path, tmp: Path) -> dict:
     conf = {}
     try:
         conf = json.loads((repo / ".sdd/hermes/hermes-sdd.json").read_text())
@@ -250,9 +289,10 @@ def _comprobar_base(repo: Path, original: Path) -> dict:
     except Exception:
         return {"ok": False, "fallos": ["package.json no se puede leer"], "hecho": []}
     readme = next((p for p in (repo / "README.md", repo / "readme.md", repo / "README") if p.exists()), None)
-    if not readme or not readme.read_text(errors="replace").strip():
+    texto = readme.read_text(errors="replace") if readme else ""
+    if not texto.strip():
         fallos.append("no hay README.md que diga cómo instalarla y arrancarla")
-    elif not re.search(r"npm (run )?start|npm ci|npm install", readme.read_text(errors="replace")):
+    elif not re.search(r"npm (run )?start|npm ci|npm install", texto):
         fallos.append("el README no dice cómo arrancarla (npm install / npm start)")
     else:
         hecho.append("README con cómo arrancarla")
@@ -261,72 +301,60 @@ def _comprobar_base(repo: Path, original: Path) -> dict:
         return {"ok": False, "fallos": fallos, "hecho": hecho}
     if re.search(r"\b(vite|next dev|nodemon|webpack serve)\b(?! (preview|build|start))", scripts["start"]):
         fallos.append(f"«npm start» arranca el servidor de desarrollo ({scripts['start']}), no la app para producción")
-    entorno = {**os.environ, "NODE_ENV": "production", "HOST": "0.0.0.0", "CI": "1"}
+    # Lo que dice el README se lee aquí, antes de ejecutar nada (como quien la instala); lo demás, en la caja
+    pa = primer_acceso(repo)
+    rara = no_permitida(pa["paso"]) if pa["paso"] else None
+    if rara:
+        pa["hecho"] = pa["hecho"] + [f"no ejecutado en la copia limpia (orden no permitida: {rara[:120]})"]
     # Las dependencias, como en un despliegue: npm ci con lockfile (no lo reescribe), si no npm install. Las de
     # desarrollo también, porque el build suele necesitarlas
     instalar = ["npm", "ci", "--include=dev", "--no-audit", "--no-fund"] if (repo / "package-lock.json").exists() \
         else ["npm", "install", "--include=dev", "--no-audit", "--no-fund"]
-    if not (repo / "node_modules").exists():
-        try:
-            r = subprocess.run(instalar, cwd=repo, env={**os.environ, "CI": "1"}, capture_output=True, text=True, timeout=ESPERA_BUILD_S)
-            if r.returncode != 0:
-                fallos.append(f"«{' '.join(instalar[:2])}» falla: " + (r.stderr or r.stdout).strip()[-300:])
-                return {"ok": False, "fallos": fallos, "hecho": hecho}
-            hecho.append(f"instala sus dependencias ({' '.join(instalar[:2])})")
-        except subprocess.TimeoutExpired:
-            fallos.append(f"instalar las dependencias tarda más de {ESPERA_BUILD_S} s")
-            return {"ok": False, "fallos": fallos, "hecho": hecho}
-    if "build" in scripts:
-        try:
-            r = subprocess.run(["npm", "run", "build"], cwd=repo, env=entorno, capture_output=True, text=True, timeout=ESPERA_BUILD_S)
-            if r.returncode != 0:
-                fallos.append("«npm run build» falla: " + (r.stderr or r.stdout).strip()[-300:])
-                return {"ok": False, "fallos": fallos, "hecho": hecho}
-            hecho.append("se construye (npm run build)")
-        except subprocess.TimeoutExpired:
-            fallos.append(f"«npm run build» tarda más de {ESPERA_BUILD_S} s")
-            return {"ok": False, "fallos": fallos, "hecho": hecho}
-    # La primera cuenta, como diría el README, antes de arrancar (como quien la instala); solo en la copia limpia
-    pa = primer_acceso(repo, ejecutar=Path(repo).resolve() != Path(original).resolve())
     puerto = _puerto_libre()
     url = f"http://127.0.0.1:{puerto}/"
+    entorno = {"INSTALAR": " ".join(instalar), "BUILD": "1" if "build" in scripts else "0", "PUERTO": str(puerto),
+               "PASO": " && ".join(f"( {o} )" for o in pa["paso"]) if pa["paso"] and not rara else "",
+               "ESPERA_BUILD": str(ESPERA_BUILD_S), "ESPERA_PASO": str(ESPERA_PASO_S), "ESPERA_ARRANQUE": str(ESPERA_ARRANQUE_S),
+               **({v: CLAVE_DE_PRUEBA for v in claves_del_readme(texto)} if pa["paso"] and not rara else {})}
+    t0 = time.time()
+    sal, error, donde = _caja(original, repo, tmp, entorno)
+    if error:
+        return {"ok": False if fallos else None, "sin_caja": True, "fallos": fallos, "hecho": hecho, "motivo": error, "primer_acceso": pa}
+    base = {"donde": "caja", "runtime": donde, "segundos": round(time.time() - t0)}
+    rc = lambda n: _leer(sal / f"{n}.rc").strip() or None
+    cola = lambda n: _leer(sal / f"{n}.log").strip()[-300:]
+    if rc("instalar") != "0":
+        fallos.append(f"instalar las dependencias tarda más de {ESPERA_BUILD_S} s" if rc("instalar") == "124"
+                      else f"«{' '.join(instalar[:2])}» falla: " + cola("instalar"))
+        return {**base, "ok": False, "fallos": fallos, "hecho": hecho, "primer_acceso": pa}
+    hecho.append(f"instala sus dependencias ({' '.join(instalar[:2])})")
+    if "build" in scripts:
+        if rc("build") != "0":
+            fallos.append(f"«npm run build» tarda más de {ESPERA_BUILD_S} s" if rc("build") == "124" else "«npm run build» falla: " + cola("build"))
+            return {**base, "ok": False, "fallos": fallos, "hecho": hecho, "primer_acceso": pa}
+        hecho.append("se construye (npm run build)")
+    pa = _acceso_hecho(pa, rc("acceso") if entorno["PASO"] else None, _leer(sal / "acceso.log"))
     log = original / ".sdd/hermes/desplegable.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "w") as salida:
-        p = subprocess.Popen(["npm", "start"], cwd=repo, env={**entorno, "PORT": str(puerto)}, stdout=salida,
-                             stderr=subprocess.STDOUT, start_new_session=True)
-    try:
-        estado, t0 = None, time.time()
-        while time.time() - t0 < ESPERA_ARRANQUE_S and p.poll() is None:
-            estado = _responde(url)
-            if estado is not None:
-                break
-            time.sleep(1)
-        if estado is None:
-            cola = log.read_text(errors="replace").strip()[-300:]
-            fallos.append(f"«npm start» con PORT={puerto} no responde en {ESPERA_ARRANQUE_S} s"
-                          + (" (el proceso terminó)" if p.poll() is not None else "")
-                          + (f": {cola}" if cola else "") + " — ¿lee el puerto de la variable PORT?")
-        else:
-            hecho.append(f"arranca con npm start y responde (HTTP {estado})")
-            local = _solo_local(puerto)
-            if local:
-                fallos.append("solo escucha en localhost (127.0.0.1): nadie más puede entrar; tiene que escuchar en HOST (0.0.0.0)")
-            elif local is False:
-                hecho.append("escucha fuera de localhost")
-    finally:
-        try:
-            os.killpg(p.pid, signal.SIGTERM)
-            p.wait(timeout=10)
-        except Exception:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except Exception:
-                pass
-    return {"ok": not fallos, "fallos": fallos, "hecho": hecho, "url": url, "primer_acceso": pa}
+    log.write_text(_leer(sal / "start.log"))
+    estado = _leer(sal / "http").strip()
+    if not estado:
+        c = _leer(sal / "start.log").strip()[-300:]
+        fallos.append(f"«npm start» con PORT={puerto} no responde en {ESPERA_ARRANQUE_S} s"
+                      + (" (el proceso terminó)" if (sal / "start.fin").exists() else "")
+                      + (f": {c}" if c else "") + " — ¿lee el puerto de la variable PORT?")
+    else:
+        hecho.append(f"arranca con npm start y responde (HTTP {estado})")
+        local = _solo_local(sal, puerto)
+        if local:
+            fallos.append("solo escucha en localhost (127.0.0.1): nadie más puede entrar; tiene que escuchar en HOST (0.0.0.0)")
+        elif local is False:
+            hecho.append("escucha fuera de localhost")
+    return {**base, "ok": not fallos, "fallos": fallos, "hecho": hecho, "url": url, "primer_acceso": pa}
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     if len(sys.argv) != 2:
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
         sys.exit(2)
