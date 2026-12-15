@@ -37,10 +37,14 @@
 // Per test block (JS/TS, sdd-pipeline E2), two warnings that never fail the lint — see testBlocks below:
 //   Q-06 warn   the literal is in the file (Q-03 passes) but no test whose title cites the criterion asserts it.
 //   Q-07 warn   the clause passes Q-04 but is asserted outside the tests that cite the criterion.
+//   Q-08 warn   a browser test citing the criterion asserts a calendar date (2026-11-30, 30/11/2026) while the web app
+//               reads the real clock (new Date(), dayjs() or moment() in the code index.html loads) and nothing fixes the
+//               browser's clock (page.clock, context.clock, a Date in addInitScript; in the file, a file it imports or
+//               playwright.config): the test fails once that date is past (club, sdd-pipeline E2b).
 // A literal a helper builds (never verbatim in the file) is a false positive: a person records
 // `sdd accept record literal-exception --req ID --ac N --literal TEXT --reason …`, which holds while the
 // requirement's text keeps its reqHash.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { stackProfile } from "./git-log.mjs";
 import { testKeys, reqHash, acNumber, scenarioIndex } from "./acceptance.mjs";
@@ -48,7 +52,7 @@ import { templateParts } from "../sdd-jev.mjs";
 import { says } from "./match.mjs";
 
 export const LITERAL_MODES = ["off", "warn", "enforce"];
-export const QUOTE_CODES = { missingQuote: "Q-01", staleQuote: "Q-02", missingLiteral: "Q-03", uncheckedClause: "Q-04", missingAlternative: "Q-05", unassertedLiteral: "Q-06", clauseOutsideTest: "Q-07" };
+export const QUOTE_CODES = { missingQuote: "Q-01", staleQuote: "Q-02", missingLiteral: "Q-03", uncheckedClause: "Q-04", missingAlternative: "Q-05", unassertedLiteral: "Q-06", clauseOutsideTest: "Q-07", unfixedClock: "Q-08" };
 
 /** Stack Profile `literal_gate`: off | warn | enforce; default and any other value: enforce. */
 export function literalGate(root) {
@@ -466,13 +470,14 @@ function thenLiterals(text, sees) {
   return requiredLiterals(text, sees).filter((l) => at < 0 || shown.has(normLiteral(l.literal)) || s.indexOf(normLiteral(l.literal), at) >= 0);
 }
 /** Q-06 / Q-07 for one file: blocks that cite each criterion, and whether they assert its literals and clauses. */
-function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf, codeLines, failedLiterals, failedClauses, asserted }) {
+function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf, codeLines, failedLiterals, failedClauses, asserted, clock }) {
   const out = [];
   if (!BLOCK_EXT.has(path.extname(file).toLowerCase())) return out;
   const blocks = testBlocks(code).filter((b) => b.kind === "test");
   if (!blocks.length) return out;
   const lineAt = (i) => code.slice(0, i).split("\n").length;
   const helpers = assertionHelpers(code);
+  const dated = new Set();                               // tests that already carry a Q-08
   const cites = (b, req, ac) => [b.title, ...b.parents].some((t) => {
     const k = testKeys(t);
     return k.reqAcs.some((x) => x.req === req && x.ac === ac)
@@ -509,8 +514,81 @@ function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf
       if (!inside) out.push({ code: "Q-07", severity: "warn", ...base, line: ok.length ? ok[0].line : lineAt(first.at), clause: c.clause, kind: c.kind,
         message: `the clause "${c.clause}" of ${req.id} AC${ac} is asserted in the file, but not inside a test citing the criterion (${where}): move its clause comment and assertion into that test` });
     }
+    // Q-08: a fixed calendar date asserted in the browser while the web app reads the real clock (once per test)
+    if (clock && BROWSER_TEST.test(code)) for (const b of mine) {
+      const fecha = regions.get(b).map((r) => r.text.match(CALENDAR_DATE)).find(Boolean)?.[0];
+      if (!fecha || dated.has(b) || !clock.reads() || clock.fixed()) continue;
+      dated.add(b);
+      out.push({ code: "Q-08", severity: "warn", ...base, line: lineAt(b.at), literal: fecha,
+        message: `${req.id} AC${ac}: a browser test asserts the calendar date "${fecha}" («${b.title.slice(0, 80)}», line ${lineAt(b.at)}) while the web app reads the real clock (${clock.reads()}) and nothing fixes the browser's clock (page.clock.setFixedTime, context.clock.install…): once that date is past the test fails — fix the clock in the test, as the server's is` });
+    }
   }
   return out;
+}
+
+// ------------------------------------------------------------------ the clock (Q-08)
+const CALENDAR_DATE = /(?<![\w-])(?:19|20)\d\d-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?![\w-])|(?<![\w/])(?:0?[1-9]|[12]\d|3[01])\/(?:0?[1-9]|1[0-2])\/(?:19|20)\d\d(?![\w/])/;
+const BROWSER_TEST = /\{\s*page\b|\bpage\s*\.\s*(?:goto|getBy\w+|locator|click|fill)\b|\bbrowser\s*\.\s*newContext\b/;
+const FIXES_CLOCK = /\.clock\s*\.\s*(?:install|setFixedTime|setSystemTime|pauseAt|fastForward|runFor)\b|\b(?:vi|jest)\s*\.\s*(?:useFakeTimers|setSystemTime)\b|\bsinon\s*\.\s*useFakeTimers\b|@sinonjs\/fake-timers|\bmockdate\b|\btimekeeper\b|addInitScript\s*\([\s\S]{0,400}?\bDate\b/i;
+// today's date: new Date() (or new Date(Date.now())), dayjs(), moment(); a bare Date.now() is mostly an id or a timer
+const READS_CLOCK = /\bnew\s+Date\s*\(\s*(?:Date\s*\.\s*now\s*\(\s*\)\s*)?\)|\b(?:dayjs|moment)\s*\(\s*\)/;
+const IMPORT_FROM = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"]+)\1/g;
+const RESOLVE_EXT = ["", ".js", ".mjs", ".ts", ".jsx", ".tsx", ".vue", ".svelte", "/index.js", "/index.ts"];
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage", "test-results", "playwright-report", "evidencias", "demo", "tests", "test", "e2e"]);
+
+/** The file a relative import names, or null. */
+function resolveImport(from, spec) {
+  const base = path.resolve(path.dirname(from), spec.split("?")[0]);
+  for (const e of RESOLVE_EXT) {
+    try { if (statSync(base + e).isFile()) return base + e; } catch { /* next */ }
+  }
+  return null;
+}
+const readCode = (abs) => { try { return splitComments(readFileSync(abs, "utf8"), abs).code; } catch { return ""; } };
+/** The first file the web app loads that reads the real clock (relative path), or "": the scripts of each index.html
+ *  and what they import; without an index.html, the code_paths files under client/ui/web/frontend/public/pages/views. */
+function browserClock(root) {
+  const htmls = [], walk = (d, depth) => {
+    let es = [];
+    try { es = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of es) {
+      if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+      if (e.isDirectory() && depth < 4) walk(path.join(d, e.name), depth + 1);
+      else if (e.isFile() && e.name === "index.html") htmls.push(path.join(d, e.name));
+    }
+  };
+  walk(root, 0);
+  const todo = [];
+  for (const h of htmls) {
+    let t = "";
+    try { t = readFileSync(h, "utf8"); } catch { continue; }
+    for (const m of t.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+      if (/^(?:https?:)?\/\//.test(m[1])) continue;
+      const f = m[1].startsWith("/") ? path.join(root, m[1]) : path.resolve(path.dirname(h), m[1]);
+      if (existsSync(f)) todo.push(f);
+    }
+  }
+  if (!htmls.length) {
+    const code = profileList(stackProfile(root).code_paths);
+    for (const f of testFiles(root, code.length ? code : ["src"]))
+      if (/(?:^|\/)(?:client|ui|web|frontend|public|pages|views|components)\//.test(f.rel)) todo.push(f.abs);
+  }
+  const seen = new Set();
+  while (todo.length && seen.size < 2000) {
+    const f = todo.shift();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const c = readCode(f);
+    if (READS_CLOCK.test(c)) return path.relative(root, f).split(path.sep).join("/");
+    for (const m of c.matchAll(IMPORT_FROM)) { const r = resolveImport(f, m[2]); if (r && !seen.has(r)) todo.push(r); }
+  }
+  return "";
+}
+/** Whether a test file fixes the clock: in itself, in a file it imports (one level) or in playwright.config. */
+function fixesClock(root, abs, code) {
+  if (FIXES_CLOCK.test(code)) return true;
+  for (const m of code.matchAll(IMPORT_FROM)) { const r = resolveImport(abs, m[2]); if (r && FIXES_CLOCK.test(readCode(r))) return true; }
+  return ["js", "ts", "mjs", "cjs", "mts"].some((e) => FIXES_CLOCK.test(readCode(path.join(root, `playwright.config.${e}`))));
 }
 
 const profileList = (v) => String(v || "").split(",").map((s) => s.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
@@ -560,7 +638,8 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
   const exceptions = literalExceptions(records, reqs).filter((e) => e.current);
   const files = testFiles(root, testPaths || testPathsOf(root));
   const findings = [], pairs = [], asserted = new Set();
-  let filesWithPairs = 0;
+  let filesWithPairs = 0, webClock;
+  const reads = () => (webClock ??= browserClock(root));
   for (const f of files) {
     let text;
     try { text = readFileSync(f.abs, "utf8"); } catch { continue; }
@@ -630,6 +709,7 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
       clauseQuotesOf: (req, ac) => clauseQuotes.filter((q) => q.req === req && q.ac === ac),
       failedLiterals: new Set(here.filter((x) => x.code === "Q-03").map((x) => `${x.req}#${x.ac}#${normLiteral(x.literal)}`)),
       failedClauses: new Set(here.filter((x) => x.code === "Q-04").map((x) => `${x.req}#${x.ac}#${x.clause}`)), asserted,
+      clock: { reads, fixed: () => fixesClock(root, f.abs, code) },
     }));
   }
   // Q-03 per criterion, not per file: when another test of the same criterion carries the literal, the one that cites
@@ -649,7 +729,7 @@ export function lintQuotes({ root, reqs, scenarios = [], records = [], scope = n
   // text on screen («6,00 €») is not a test without its literal (material-montana11: 7 of 9 warnings were that)
   for (let i = findings.length - 1; i >= 0; i--)
     if (findings[i].code === "Q-06" && asserted.has(`${findings[i].req}#${findings[i].ac}#${normLiteral(findings[i].literal)}`)) findings.splice(i, 1);
-  const order = { "Q-01": 1, "Q-02": 2, "Q-03": 3, "Q-04": 4, "Q-05": 5, "Q-06": 6, "Q-07": 7 };
+  const order = { "Q-01": 1, "Q-02": 2, "Q-03": 3, "Q-04": 4, "Q-05": 5, "Q-06": 6, "Q-07": 7, "Q-08": 8 };
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || order[a.code] - order[b.code]);
   const count = (s) => findings.filter((x) => x.severity === s).length;
   return {
