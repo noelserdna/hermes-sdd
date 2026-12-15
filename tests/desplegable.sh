@@ -161,7 +161,7 @@ jq -e '.donde == "caja" and .ok == true and .primer_acceso.ok == false and (.pri
 m=$(fugas sincaja FALSO_SIN_CAJA=1)
 o=$(cat "$T/fuga-sincaja-start.json")
 [ -z "$m" ] && jq -e '.ok == null and .sin_caja == true and (.motivo | test("sin comprobar")) and (.primer_acceso.paso | length > 0)' <<< "$o" >/dev/null 2>&1 \
-  && ok "sin caja: no se ejecuta nada en este ordenador (ok null, «sin comprobar»; el README se lee igual)" || bad "sin caja: señuelo en «$m»; $o"
+  && ok "sin caja: no se ejecuta nada en este ordenador (ok null, «sin comprobar»; el README se lee igual)" || bad "sin caja: señuelo en «${m}»; $o"
 mkdir -p "$T/rev2/.sdd/hermes"; echo "$o" > "$T/rev2/.sdd/hermes/desplegable.json"
 o=$(cd "$(dirname "$D")" && python3 -c 'import json,sys,hsdd_revision as r; print(json.dumps(r._desplegable(sys.argv[1]), ensure_ascii=False))' "$T/rev2" 2>&1)
 jq -e 'any(.[]; .codigo == "desplegable-sin-comprobar" and .grave == true and (.texto | test("caja")))' <<< "$o" >/dev/null 2>&1 \
