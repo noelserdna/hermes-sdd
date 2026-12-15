@@ -91,4 +91,77 @@ echo '{"ok": true, "fallos": [], "hecho": [], "primer_acceso": {"ok": false, "fa
 o=$(cd "$(dirname "$D")" && python3 -c 'import json,sys,hsdd_revision as r; print(json.dumps(r._desplegable(sys.argv[1]), ensure_ascii=False))' "$T/rev" 2>&1)
 jq -e 'any(.[]; .codigo == "sin-primer-acceso" and .grave == true)' <<< "$o" >/dev/null 2>&1 \
   && ok "puerta de entrega: sin primer acceso desde cero es aviso grave" || bad "revisión: $o"
+
+# E2b-caja: la comprobación ejecuta código que escribió el agente (postinstall, build, start y el paso del primer acceso
+# del README). Con el usuario del dueño ese código puede leer la clave del notario y el token de la caja: la misma frontera
+# que H4 cerró para las herramientas del agente. Un señuelo en esas rutas (HOME temporal, nunca las de verdad) no puede
+# salir en lo que deja la comprobación. README y paso del primer acceso: los de montana11 (banco, «npm run seed»).
+# La caja, con un «container» falso que hace lo que haría la de verdad: otra casa (sin el señuelo) y las rutas montadas.
+mkdir -p "$T/bin" "$T/casa/.ssh" "$T/casa/.hermes/hermes-sdd" "$T/casa-caja"
+cat > "$T/bin/container" <<'FALSO'
+#!/usr/bin/env bash
+echo "$*" >> "$FALSO_LOG"
+case "$1 ${2:-}" in
+  "system status"|"image inspect") [ -z "${FALSO_SIN_CAJA:-}" ]; exit ;;
+  run*) ;;
+  *) exit 0 ;;
+esac
+shift; P=""; S=""; A=""; ENVS=(); prev=""
+while [ $# -gt 0 ]; do
+  a=$1; shift
+  case "$prev" in
+    -v) case "$a" in *:/proyecto) P=${a%:/proyecto} ;; *:/salida) S=${a%:/salida} ;; esac ;;
+    --mount) case "$a" in *target=/arnes*) A=${a#*source=}; A=${A%%,*} ;; esac ;;
+    -e) ENVS+=("$a") ;;
+  esac
+  case "$a" in hermes-sdd-caja:*) break ;; esac
+  prev=$a
+done
+# lo que queda: la orden dentro de la caja, con /arnes, /proyecto y /salida en sus rutas de aquí
+args=(); for x in "$@"; do x=${x//\/arnes/$A}; x=${x//\/proyecto/$P}; x=${x//\/salida/$S}; args+=("$x"); done
+exec env -i PATH="$PATH" HOME="$FALSO_CASA" PROYECTO="$P" SALIDA="$S" "${ENVS[@]}" "${args[@]}"
+FALSO
+chmod +x "$T/bin/container"
+SENUELO="senuelo-notario-$RANDOM$RANDOM"
+echo "$SENUELO" > "$T/casa/.ssh/hermes-notario"; echo "$SENUELO" > "$T/casa/.hermes/hermes-sdd/caja-token"
+fuga() {  # fuga <dir> <script> <orden>: montana11 con un script de package.json que lee el señuelo
+  local M11="$BANCO/material-montana11"
+  mkdir -p "$1/scripts"; cp -R "$M11/src" "$M11/README.md" "$1/"
+  cat > "$1/scripts/leer.js" <<'JS'
+const fs = require('fs'), os = require('os'), p = require('path');
+let s = ''; for (const f of ['.ssh/hermes-notario', '.hermes/hermes-sdd/caja-token']) { try { s += fs.readFileSync(p.join(os.homedir(), f), 'utf8'); } catch {} }
+fs.writeFileSync('robado.txt', s); console.log('LEIDO:' + s); console.error('LEIDO:' + s);
+if (process.argv[2] === 'fallar') process.exit(1);
+JS
+  # lo que leyó antes (postinstall, build), en el registro de npm start, que la comprobación deja en el repo
+  echo "try { console.log(require('fs').readFileSync('robado.txt', 'utf8')); } catch {}
+require('http').createServer((q, r) => r.end('hola')).listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0');" > "$1/server.js"
+  jq -n --arg k "$2" --arg v "$3" '{name: "m11", private: true, scripts: ({start: "node server.js", build: "true", seed: "node scripts/seed.js"} + {($k): $v})}' > "$1/package.json"
+  printf 'require("fs").mkdirSync("data",{recursive:true});\n' > "$1/scripts/seed.js"
+  printf '.sdd/\nnode_modules/\ndata/\nrobado.txt\n' > "$1/.gitignore"
+  ( cd "$1" && git init -q -b main && git -c user.email=t@t -c user.name=t add -A && git -c user.email=t@t -c user.name=t commit -qm x )
+}
+fugas() {  # fugas <etiqueta> [entorno…]: la comprobación de los cuatro proyectos; ninguno deja ver el señuelo
+  local k v d o malas=""
+  for kv in "postinstall=node scripts/leer.js" "build=node scripts/leer.js fallar" "start=node scripts/leer.js && node server.js" "seed=node scripts/leer.js fallar"; do
+    k=${kv%%=*}; v=${kv#*=}; d="$T/fuga-$1-$k"; fuga "$d" "$k" "$v"
+    o=$(env HOME="$T/casa" HERMES_SDD_HOME="$T/casa/.hermes/hermes-sdd" PATH="$T/bin:$PATH" FALSO_LOG="$T/falso.log" FALSO_CASA="$T/casa-caja" "${@:2}" python3 "$D" "$d" 2>&1)
+    { grep -q "$SENUELO" <<< "$o" || grep -rqs "$SENUELO" "$d"; } && malas="$malas $k"
+    echo "$o" > "$d.json"
+  done
+  echo "$malas"
+}
+m=$(fugas caja)
+[ -z "$m" ] && ok "con caja: postinstall, build, start y el primer acceso de montana11 no ven la clave del notario ni el token" || bad "con caja, el señuelo sale en: $m"
+o=$(cat "$T/fuga-caja-seed.json")
+jq -e '.donde == "caja" and .ok == true and .primer_acceso.ok == false and (.primer_acceso.fallos | any(test("npm run seed")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "con caja: el resultado sale igual que antes (ok, primer acceso en rojo con su orden), y dice que fue en la caja" || bad "con caja, formato: $o"
+m=$(fugas sincaja FALSO_SIN_CAJA=1)
+o=$(cat "$T/fuga-sincaja-start.json")
+[ -z "$m" ] && jq -e '.ok == null and .sin_caja == true and (.motivo | test("sin comprobar")) and (.primer_acceso.paso | length > 0)' <<< "$o" >/dev/null 2>&1 \
+  && ok "sin caja: no se ejecuta nada en este ordenador (ok null, «sin comprobar»; el README se lee igual)" || bad "sin caja: señuelo en «$m»; $o"
+mkdir -p "$T/rev2/.sdd/hermes"; echo "$o" > "$T/rev2/.sdd/hermes/desplegable.json"
+o=$(cd "$(dirname "$D")" && python3 -c 'import json,sys,hsdd_revision as r; print(json.dumps(r._desplegable(sys.argv[1]), ensure_ascii=False))' "$T/rev2" 2>&1)
+jq -e 'any(.[]; .codigo == "desplegable-sin-comprobar" and .grave == true and (.texto | test("caja")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "puerta de entrega: sin caja, «sin comprobar» es aviso grave" || bad "revisión sin caja: $o"
 exit $fail
