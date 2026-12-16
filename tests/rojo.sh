@@ -50,6 +50,14 @@ echo "$o" | jq -e '[.rojo.vacios[], .rojo.sin_ejecutar[]] | all(.grave == false)
   && ok "nada del rojo es grave (entra como aviso)" || bad "graves: $o"
 [ -z "$(git status --porcelain)" ] && ok "el repo queda como estaba (el árbol previo es una copia aparte)" || bad "repo sucio: $(git status --porcelain | head -3)"
 
+# un test que también falla en HEAD no es un rojo comprobado (montana8 F2: los e2e no arrancaban en ningún árbol y
+# todo contaba como «con rojo»): se dice sin comprobar
+git checkout -q HEAD~1 -- "$AIS" && sed -i.bak 's/expect(r.estado).toBe(403);/expect(r.estado).toBe(418);/' "$AIS" && rm -f "$AIS.bak" && git commit -qam "test: AC2 roto"
+o=$(python3 "$F" rojo "$M" --fase 5 --json 2>&1)
+echo "$o" | jq -e '([.rojo.vacios[], .rojo.sin_ejecutar[]] | map(select(.req == "REQ-NF-001" and .ac == 2)) | .[0].resultado | test("también falla"))
+                   and .rojo.con_rojo < .rojo.criterios' >/dev/null 2>&1 \
+  && ok "un test que también falla en HEAD no cuenta como rojo: sale sin comprobar («también falla en HEAD»)" || bad "falla en HEAD: $o"
+
 # la puerta lo enseña como aviso leve
 python3 - "$ROOT/plugin/hermes-sdd" <<'PY' && ok "revisión de la puerta: «sin rojo» como aviso leve con el criterio" || bad "revisión rojo"
 import sys, json, tempfile, pathlib
