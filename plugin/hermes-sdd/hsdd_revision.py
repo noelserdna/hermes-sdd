@@ -250,7 +250,8 @@ def _fidelidad(repo: Path, n: str | None) -> list:
         av.append(_aviso("mutante-logica", f"… y {len(ml['sobreviven']) - 8} mutante(s) de lógica más que sobreviven (en .sdd/hermes/fidelidad-{n or 'global'}.json)"))
     if ml.get("sin_ejecutar"):
         av.append(_aviso("mutantes-logica-sin-ejecutar", f"{ml['sin_ejecutar']} de {ml.get('mutantes')} mutantes de lógica sin ejecutar"
-                         + (f" (tope de {ml['tope']} {'min' if isinstance(ml.get('tope'), float) else 'mutantes'})" if ml.get("tope") else "")))
+                         + (f" (tope de {ml['tope']:g} min por FASE, HSDD_MUT_LOGICA_MIN)" if isinstance(ml.get("tope"), float)
+                            else f" (tope de {ml['tope']} mutantes, HSDD_MUT_LOGICA_MAX)" if ml.get("tope") else "")))
     if r.get("mutantes_error"):
         av.append(_aviso("mutantes-sin-hacer", f"No se pudieron probar los mutantes (si cambia un texto, ¿algún test lo nota?): {r['mutantes_error']}"))
     # Un control que no corrió se dice: «sin hallazgos» no es «sin comprobar» (material-montana11: 47 de 49 mutantes

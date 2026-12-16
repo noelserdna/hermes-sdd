@@ -5,7 +5,7 @@ tests y evidencias, y de que los tests no se cambian para que todo encaje.
     hsdd_fidelidad.py todo <repo> [--json]          las cinco comprobaciones
     hsdd_fidelidad.py congelados|vinculos|capturas|coherencia <repo> [--json]
     hsdd_fidelidad.py rojo <repo> --fase N [--base REF] [--json]
-    hsdd_fidelidad.py logica <repo> --fase N [--base REF] [--minutos M] [--json]
+    hsdd_fidelidad.py logica <repo> --fase N [--base REF] [--minutos M] [--json]   (M: 10 por omisión, HSDD_MUT_LOGICA_MIN)
 
   congelados   tests, helpers, fixtures y configuraciones de tests que existían al aceptar una FASE (tag
                fase-N-accepted) y se cambiaron después: cada cambio necesita una autorización firmada por el notario
@@ -1242,10 +1242,11 @@ def _mata(copia: Path, uni: list, e2e: list, minutos: int) -> tuple[bool, bool]:
 def mutantes_logica(repo: Path, copia: Path, acc: dict, base: str | None, minutos: float | None = None,
                     copias: list[Path] | None = None) -> dict:
     """Mutantes de lógica en las líneas de src/ tocadas desde `base` (el árbol previo a la FASE), contra los tests de
-    los criterios de la FASE. Tope: HSDD_MUT_LOGICA_MIN minutos (20) y HSDD_MUT_LOGICA_MAX mutantes (150)."""
+    los criterios de la FASE. Tope: HSDD_MUT_LOGICA_MIN minutos (10) y HSDD_MUT_LOGICA_MAX mutantes (150)."""
     import time
     t0 = time.time()
-    minutos = float(os.environ.get("HSDD_MUT_LOGICA_MIN", "20") or 20) if minutos is None else minutos
+    # 10 min por FASE (el dueño, 16-dic: con 20 no cabían en la aceptación; hasta que E4 mida los minutos por puerta)
+    minutos = float(os.environ.get("HSDD_MUT_LOGICA_MIN", "10") or 10) if minutos is None else minutos
     tope_n = int(os.environ.get("HSDD_MUT_LOGICA_MAX", "150") or 150)
     out = {"base": base, "lineas": 0, "mutantes": 0, "ejecutados": 0, "de_cache": 0, "muertos": 0, "sobreviven": [],
            "sin_ejecutar": 0}
