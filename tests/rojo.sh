@@ -18,7 +18,7 @@ M="$T/m12"; cp -R "$B/material-montana12" "$M"
 ( cd "$M" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 ) || { echo "SKIP: npm ci de montana12 no se pudo hacer (sin red)"; exit 0; }
 cd "$M"
 git init -q -b main; git config user.email t@t; git config user.name t; git config commit.gpgsign false
-printf 'node_modules/\ndata/\ndist/\n' > .gitignore
+printf 'node_modules/\ndata/\ndist/\n.sdd/\n' > .gitignore   # como en los proyectos del arnés
 A=src/server/http/autorizar.js; AIS=tests/integration/aislamiento.test.js
 cp "$A" "$T/autorizar.js"; cp "$AIS" "$T/aislamiento.test.js"
 # árbol previo a la FASE-5: la junta puede lo del encargado y el test de aislamiento aún no existe
