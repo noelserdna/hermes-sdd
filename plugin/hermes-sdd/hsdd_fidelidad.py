@@ -1031,6 +1031,13 @@ def _resultados(copia: Path, uni: list[str], e2e: list[str], minutos: int = 10) 
                 m = re.search(r"([\w.-]+\.spec\.[cm]?[jt]s)", json.dumps(e))
                 if m:
                     res.setdefault((m.group(1), "*"), "falla")
+            if d.get("errors"):
+                # sin servidor (FASE-0: antes no hay app) no corre ningún test: sus ficheros fallan. En HEAD, el mismo
+                # fallo deja el criterio sin comprobar, no con rojo
+                for f in e2e:
+                    n = Path(f).name
+                    if not any(k[0] == n for k in res):
+                        res[(n, "*")] = "falla"
         except (ValueError, AttributeError):
             errores.append(f"playwright no dejó resultados (salida {rc})")
     return res, errores
