@@ -238,6 +238,17 @@ assert F._comando(["npx", "vitest", "run", "x.test.js"])[-3:] == ["--maxWorkers=
 os.environ["HSDD_MUT_WORKERS"] = "1"; os.environ["HSDD_MUT_NICE"] = "0"
 assert F._comando(["npx", "playwright", "test"]) == ["npx", "playwright", "test", "--workers=1"]
 PY
+# E3-vitest: vitest 4 y posteriores ya no tienen --minWorkers y se niegan a arrancar («Unknown option `--minWorkers`»):
+# club (vitest 5.1.0) dejaba sin ejecutar todos sus unitarios en los mutantes y en el rojo. Con la versión de la copia
+python3 - "$ROOT/plugin/hermes-sdd" "$T/vit" <<'PY' && ok "vitest 4+ (club, 5.1.0): --maxWorkers sin --minWorkers; vitest 2 sigue con los dos" || bad "minWorkers en vitest 5"
+import sys, json, pathlib; sys.path.insert(0, sys.argv[1]); import hsdd_fidelidad as F
+F._caja = lambda: None
+for v, con in (("5.1.0", False), ("2.1.9", True)):
+    c = pathlib.Path(sys.argv[2]) / v; (c / "node_modules" / "vitest").mkdir(parents=True)
+    (c / "node_modules" / "vitest" / "package.json").write_text(json.dumps({"name": "vitest", "version": v}))
+    o = F._comando(["npx", "vitest", "run", "x.test.js"], c)
+    assert ("--minWorkers=1" in o) == con and "--maxWorkers=2" in o, (v, o)
+PY
 # 4f bis. los mutantes corren en la caja, como la etapa que hizo los tests (material-montana11 en PcWindows: fuera de
 # la caja a Chromium le faltaban bibliotecas y luego el primer e2e agotaba su tiempo; 47 de 49 textos sin comprobar)
 python3 - "$ROOT/plugin/hermes-sdd" "$T" <<'PY' && ok "mutantes: con la caja (Docker en Linux), cada pasada corre dentro, con la copia, sus node_modules y el .git montados" || bad "mutantes en la caja"
