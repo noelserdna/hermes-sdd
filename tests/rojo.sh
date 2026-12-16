@@ -58,6 +58,17 @@ echo "$o" | jq -e '([.rojo.vacios[], .rojo.sin_ejecutar[]] | map(select(.req == 
                    and .rojo.con_rojo < .rojo.criterios' >/dev/null 2>&1 \
   && ok "un test que también falla en HEAD no cuenta como rojo: sale sin comprobar («también falla en HEAD»)" || bad "falla en HEAD: $o"
 
+# FASE-0: antes de la FASE no hay app y Playwright no llega a arrancar el servidor; no deja resultados por test, pero el
+# fichero falla (taller3 F0: 25 de 29 criterios «sin ejecutar»; montana6 F0: 12 de 13). HEAD sigue siendo el control
+python3 - "$ROOT/plugin/hermes-sdd" "$T" <<'PY2' && ok "sin servidor en el árbol previo (FASE-0): los e2e de esos ficheros cuentan como fallo, no como sin ejecutar" || bad "webServer sin arrancar"
+import sys, json, pathlib
+sys.path.insert(0, sys.argv[1]); import hsdd_fidelidad as F
+F._corre = lambda copia, cmd, minutos, env=None: (1, json.dumps({"config": {}, "suites": [], "errors": [
+    {"message": "Error: Process from config.webServer was not able to start. Exit code: 1"}], "stats": {"expected": 0}}))
+res, err = F._resultados(pathlib.Path(sys.argv[2]), [], ["tests/e2e/criterios.spec.js"])
+assert res.get(("criterios.spec.js", "*")) == "falla", (res, err)
+PY2
+
 # la puerta lo enseña como aviso leve
 python3 - "$ROOT/plugin/hermes-sdd" <<'PY' && ok "revisión de la puerta: «sin rojo» como aviso leve con el criterio" || bad "revisión rojo"
 import sys, json, tempfile, pathlib
