@@ -68,6 +68,31 @@ r = F.mutantes_logica(R, R, acc, "fase-0-accepted", minutos=0.02)
 assert r["sin_ejecutar"] > 0 and r["ejecutados"] + r["de_cache"] + r["sin_ejecutar"] == r["mutantes"] and "tope" in r, r
 PY
 
+# 2b. E3b-tope: por omisión, 10 min por FASE (decisión del dueño, 16-dic, hasta que E4 mida los minutos por puerta): en
+# el código, en la ayuda y en la puerta. Reloj simulado: cada consulta avanza minuto y medio; con 20 min caben los 4 mutantes, con 10 no.
+python3 - "$ROOT/plugin/hermes-sdd" "$T/sim" <<'PY' && ok "E3b-tope: tope por omisión de 10 min (código, ayuda y aviso de la puerta)" || bad "E3b-tope"
+import sys, os, time, json, pathlib, tempfile
+sys.path.insert(0, sys.argv[1]); import hsdd_fidelidad as F, hsdd_revision as V
+os.environ.pop("HSDD_MUT_LOGICA_MIN", None)
+R = pathlib.Path(sys.argv[2])
+for f in (R / ".sdd" / "hermes").glob("*"): f.unlink()
+acc = {"scope": {"requirements": ["REQ-F-001"]}, "requirements": [{"id": "REQ-F-001", "priority": "Must", "criteria": [
+    {"n": 1, "tests": [{"file": "tests/a.test.js", "name": "REQ-F-001 AC1 a", "report": ".sdd/junit/fase-1.xml"}]}]}]}
+F._corre = lambda copia, cmd, minutos, env=None: (0, "")
+reloj = [1_000_000.0]
+def ahora():
+    reloj[0] += 90; return reloj[0]
+time.time = ahora
+r = F.mutantes_logica(R, R, acc, "fase-0-accepted")
+assert r["sin_ejecutar"] > 0 and r["tope"] == 10, r
+assert "HSDD_MUT_LOGICA_MIN minutos (10)" in F.mutantes_logica.__doc__, F.mutantes_logica.__doc__
+assert "--minutos M" in F.__doc__ and "10 por omisión" in F.__doc__, F.__doc__
+d = pathlib.Path(tempfile.mkdtemp()); (d / ".sdd" / "hermes").mkdir(parents=True)
+(d / ".sdd" / "hermes" / "fidelidad-0.json").write_text(json.dumps({"graves": 0, "mutantes_logica": r}))
+n = [a for a in V._fidelidad(d, "0") if a["codigo"] == "mutantes-logica-sin-ejecutar"]
+assert n and "(tope de 10 min" in n[0]["texto"], n
+PY
+
 # 3. la puerta lo enseña como aviso leve
 python3 - "$ROOT/plugin/hermes-sdd" <<'PY' && ok "revisión de la puerta: mutantes de lógica que sobreviven y los que no se ejecutaron, como avisos leves" || bad "revisión lógica"
 import sys, json, tempfile, pathlib
