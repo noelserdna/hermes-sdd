@@ -7,6 +7,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 command -v node >/dev/null && command -v npm >/dev/null || { echo "SKIP sin node/npm"; exit 0; }
 D="$ROOT/plugin/hermes-sdd/hsdd_desplegable.py"
+unset HSDD_REEJECUTA_CAJA   # aquí la caja es el «container» falso de abajo (tests/todo.sh la apaga para el resto)
 # La comprobación corre en la caja (E2b). Aquí, con un «container» falso que hace lo que haría la de verdad: otra casa
 # (sin lo de este ordenador), las rutas montadas y solo el entorno que se le pasa.
 mkdir -p "$T/bin" "$T/casa/.ssh" "$T/casa/.hermes/hermes-sdd" "$T/casa-caja"

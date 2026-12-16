@@ -2,6 +2,7 @@
 # Operación: pausa, cuota agotada y anulación de una aceptación (sobre una práctica reproducida, sin LLM).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export HSDD_REEJECUTA_CAJA=0   # la cadena no arranca la caja de verdad de esta máquina (E3b: se prepararía sola)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HERMES_SDD_HOME="$T/home" HERMES_SDD_SIN_KANBAN=1; mkdir -p "$HERMES_SDD_HOME"
 jq -n --arg u "$USER" '{yo:{nombre:"Alumna", rol:"Cliente", canales:{local:$u, telegram:"111"}}}' > "$HERMES_SDD_HOME/aprobadores.json"

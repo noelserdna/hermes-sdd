@@ -3,6 +3,10 @@
 # o del propio arnés (es el "eval --smoke" del método: cada incidente real acaba aquí como un caso).
 cd "$(dirname "$0")/.."
 export SDD_JEV=off   # sin red: ningún test manda datos a Jev (la ayuda de la puerta de requisitos se prueba con su resultado simulado)
+# Ninguna prueba usa la caja de verdad de esta máquina para las comprobaciones (re-ejecución, despliegue): desde E3b la
+# caja se prepara sola, y la cadena (tests/operacion.sh) arrancaba Apple container en el Mac y construiría la imagen con
+# Docker en el CI. Las que prueban la caja usan un «container» falso y la vuelven a encender (desplegable, caja-comprobaciones).
+export HSDD_REEJECUTA_CAJA=0
 fail=0
 # En CI, un SALTA de las dos pruebas de cadena (simulador: kanban real; cadena: banco de proyectos reales) cuenta como
 # fallo: saltadas, el verde no dice nada de la cadena etapa → puerta → notario → tramo. Fuera de CI es un aviso.
