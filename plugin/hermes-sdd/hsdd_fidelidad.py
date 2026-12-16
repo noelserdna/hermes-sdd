@@ -1048,9 +1048,29 @@ def _quita_copia(repo: Path, c: Path) -> None:
     subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(c)], capture_output=True)
 
 
+def _prepara(repo: Path, ref: str, destino: Path, de_head: list[str]) -> None:
+    """Worktree de `ref` con estos ficheros tal como están en HEAD y las dependencias (las del repo o instaladas)."""
+    _copia_en(repo, ref, destino)
+    for rel in de_head:
+        contenido = subprocess.run(["git", "-C", str(repo), "show", f"HEAD:{rel}"], capture_output=True).stdout
+        if not contenido and not (repo / rel).is_file():
+            continue
+        p = destino / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(contenido or (repo / rel).read_bytes())
+    if not (destino / "node_modules").exists():
+        # sin node_modules en el repo (la caja no los devuelve): se instalan los de HEAD, sin scripts, como los mutantes
+        rc, _ = _corre(destino, ["npm", "ci" if (destino / "package-lock.json").exists() else "install", "--ignore-scripts",
+                                 "--no-audit", "--no-fund"], 10)
+        if rc != 0:
+            raise OSError(f"no se pudieron instalar las dependencias en {ref} (npm, salida {rc})")
+
+
 def rojo(repo: Path, fase, base: str | None = None, acc: dict | None = None, minutos: int = 15) -> dict:
     """Los tests de los criterios de la FASE, ejecutados sobre el árbol previo a ella con sus ficheros de HEAD (los
-    tests, sus helpers y la configuración de la suite). → {base, ejecutado, criterios, con_rojo, vacios, sin_ejecutar}."""
+    tests, sus helpers y la configuración de la suite), y los mismos en HEAD como control: un test tiene rojo si pasa
+    en HEAD y falla en el árbol previo; si pasa en los dos, no lo tiene; si falla en HEAD, no se sabe (no arranca el
+    navegador, el servidor, o está roto). → {base, ejecutado, criterios, con_rojo, vacios, sin_ejecutar}."""
     import tempfile, time
     t0 = time.time()
     acc = acc if acc is not None else aceptacion(repo, fase)
@@ -1064,49 +1084,44 @@ def rojo(repo: Path, fase, base: str | None = None, acc: dict | None = None, min
     if not ligados:
         return out
     d = Path(tempfile.mkdtemp(prefix="hsdd-rojo-"))
-    previo = d / "previo"
+    previo, actual = d / "previo", d / "actual"
     try:
-        _copia_en(repo, base, previo)
         # de HEAD: los tests ligados, lo que los sostiene (helpers, fixtures, configuración) y nada de src/
         ficheros = sorted({t[0] for c in ligados for t in c["tests"]} | set(_soporte_tests(repo)))
-        for rel in ficheros:
-            contenido = subprocess.run(["git", "-C", str(repo), "show", f"HEAD:{rel}"], capture_output=True).stdout
-            if not contenido and not (repo / rel).is_file():
-                continue
-            p = previo / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_bytes(contenido or (repo / rel).read_bytes())
-        if not (previo / "node_modules").exists():
-            # sin node_modules en el repo (la caja no los devuelve): se instalan los de HEAD, sin scripts, como los mutantes
-            rc, _ = _corre(previo, ["npm", "ci" if (previo / "package-lock.json").exists() else "install", "--ignore-scripts",
-                                    "--no-audit", "--no-fund"], 10)
-            if rc != 0:
-                raise OSError(f"no se pudieron instalar las dependencias en el árbol previo (npm, salida {rc})")
+        _prepara(repo, base, previo, ficheros)
+        _prepara(repo, "HEAD", actual, [])
         uni = sorted({t[0] for c in ligados for t in c["tests"] if not t[2]})
         e2e = sorted({t[0] for c in ligados for t in c["tests"] if t[2]})
         res, errores = _resultados(previo, uni, e2e, minutos)
-        out["ejecutado"] = bool(res)
-        if errores:
-            out["errores"] = errores
+        res_h, errores_h = _resultados(actual, uni, e2e, minutos)
+        out["ejecutado"] = bool(res) and bool(res_h)
+        if errores or errores_h:
+            out["errores"] = [*errores, *[f"en HEAD: {e}" for e in errores_h]]
         for c in ligados:
             sts = []
             for rel, tit, _ in c["tests"]:
                 n = Path(rel).name
-                sts.append((f"{rel} › {tit}", res.get((n, tit)) or res.get((n, "*"))))
+                antes = res.get((n, tit)) or res.get((n, "*"))
+                ahora = res_h.get((n, tit)) or res_h.get((n, "*"))
+                sts.append((f"{rel} › {tit}", "rojo" if ahora == "pasa" and antes == "falla" else "vacio" if ahora == "pasa" and antes == "pasa"
+                            else "falla-head" if ahora == "falla" else "saltado" if "saltado" in (antes, ahora) else "sin"))
             base_c = {"req": c["req"], "ac": c["ac"]}
-            if any(s == "falla" for _, s in sts):
+            if any(s == "rojo" for _, s in sts):
                 out["con_rojo"] += 1
-            elif sts and all(s == "pasa" for _, s in sts):
+            elif sts and all(s == "vacio" for _, s in sts):
                 out["vacios"].append({**base_c, "tests": [t for t, _ in sts], "resultado": f"pasa sin el código de la FASE (en {base})",
                                       "grave": False})
             else:
-                out["sin_ejecutar"].append({**base_c, "tests": [t for t, s in sts if s != "pasa"],
-                                            "resultado": "sin ejecutar en el árbol previo" if not any(s == "saltado" for _, s in sts)
-                                            else "saltado en el árbol previo", "grave": False})
+                fh = [t for t, s in sts if s == "falla-head"]
+                out["sin_ejecutar"].append({**base_c, "tests": fh or [t for t, s in sts if s != "vacio"],
+                                            "resultado": "también falla en HEAD: sin comprobar" if fh
+                                            else "saltado" if any(s == "saltado" for _, s in sts) else "sin ejecutar en el árbol previo",
+                                            "grave": False})
     except (subprocess.CalledProcessError, OSError) as e:
-        out["error"] = f"no se pudo preparar el árbol previo ({base}): {str(e)[:200]}"
+        out["error"] = f"no se pudo preparar el árbol previo ({base}) o HEAD: {str(e)[:200]}"
     finally:
-        _quita_copia(repo, previo)
+        for c in (previo, actual):
+            _quita_copia(repo, c)
         shutil.rmtree(d, ignore_errors=True)
     out["segundos"] = round(time.time() - t0)
     return out
