@@ -4,6 +4,7 @@ tests y evidencias, y de que los tests no se cambian para que todo encaje.
 
     hsdd_fidelidad.py todo <repo> [--json]          las cinco comprobaciones
     hsdd_fidelidad.py congelados|vinculos|capturas|coherencia <repo> [--json]
+    hsdd_fidelidad.py rojo <repo> --fase N [--base REF] [--json]
 
   congelados   tests, helpers, fixtures y configuraciones de tests que existían al aceptar una FASE (tag
                fase-N-accepted) y se cambiaron después: cada cambio necesita una autorización firmada por el notario
@@ -911,6 +912,205 @@ def mutantes(repo: Path, copia: Path, acc: dict, solo_must: bool = True, stats: 
     return out
 
 
+# ── 6. rojo comprobado (E3) ─────────────────────────────────────────────────────────────────────────────────────────
+# El test de un criterio tiene que fallar sin el código que lo cumple. Nadie lo comprobaba (análisis 11: el test del
+# criterio se escribe al final con el código a la vista; un `expect(true)` con el título del criterio contaba como
+# prueba). Se copian los tests ligados a los criterios de la FASE sobre el árbol previo a ella y se ejecutan allí: el
+# criterio cuyos tests pasan todos sin el código de la FASE no tiene rojo. Es un aviso: un criterio que ya se cumplía
+# antes (una guarda que niega por omisión) también sale, y eso lo mira una persona.
+def base_de_fase(repo: Path, fase) -> str | None:
+    """El árbol previo a la FASE N: la aceptación de la FASE anterior más cercana (fase-K-accepted, K < N); sin ninguna,
+    el padre del primer commit que toca src/."""
+    try:
+        n = int(re.sub(r"\D", "", str(fase)) or 0)
+    except ValueError:
+        n = 0
+    for k in range(n - 1, -1, -1):
+        if git(repo, "rev-parse", "-q", "--verify", f"fase-{k}-accepted^{{commit}}").strip():
+            return f"fase-{k}-accepted"
+    primero = git(repo, "log", "--reverse", "--format=%H", "--", "src").split()
+    return (git(repo, "rev-parse", "-q", "--verify", primero[0] + "^").strip() or None) if primero else None
+
+
+def _titulo(nombre: str) -> str:
+    """El título del test sin sus describe: «FASE-0 · Entrar › AC-001-06 …» (Playwright) o «SEC-T-001 … > REQ-…» (Vitest)."""
+    return re.split(r"\s+(?:›|>)\s+", (nombre or "").strip())[-1].strip()
+
+
+def _tests_ligados(copia: Path, acc: dict, solo_must: bool = False) -> list[dict]:
+    """Por criterio en el alcance: los tests que el método le enlaza, como (fichero relativo, título, es_e2e)."""
+    out = []
+    for r in acc.get("requirements", []):
+        if (solo_must and r.get("priority") != "Must") or not _en_alcance(acc, r):
+            continue
+        for c in r.get("criteria", []):
+            ts = []
+            for t in c.get("tests", []):
+                f = t.get("file") or ""
+                p = copia / f if f and (copia / f).is_file() else next((x for x in copia.joinpath("tests").rglob(Path(f).name)
+                                                                         if "node_modules" not in x.parts), None) if f else None
+                if not p:
+                    continue
+                rel = str(p.relative_to(copia))
+                e = "e2e" in (t.get("report") or "") or "/e2e/" in rel or ".spec." in rel
+                k = (rel, _titulo(t.get("name") or ""), e)
+                if k not in ts:
+                    ts.append(k)
+            if ts:
+                out.append({"req": r["id"], "ac": c.get("n"), "tests": ts})
+    return out
+
+
+def _puerto_libre() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _con_entorno(c: list[str], env: dict) -> list[str]:
+    """La orden con estas variables: `-e` en la caja, `env K=V` fuera."""
+    if c[:2] == ["docker", "run"]:
+        i = c.index("-w")
+        return [*c[:i], *[x for k, v in env.items() for x in ("-e", f"{k}={v}")], *c[i:]]
+    return ["env", *[f"{k}={v}" for k, v in env.items()], *c]
+
+
+def _corre(copia: Path, cmd: list[str], minutos: int, env: dict | None = None) -> tuple[int, str]:
+    """(código de salida, stdout) de la orden en la copia (en la caja si la hay); -1 si se pasó de tiempo."""
+    c = _con_entorno(_comando(cmd, copia), env) if env else _comando(cmd, copia)
+    try:
+        r = subprocess.run(c, cwd=copia, capture_output=True, text=True, timeout=minutos * 60)
+        return r.returncode, r.stdout
+    except subprocess.TimeoutExpired:
+        if c[:2] == ["docker", "run"]:
+            subprocess.run(["docker", "kill", c[c.index("--name") + 1]], capture_output=True)
+        return -1, ""
+    except OSError as e:
+        return -1, str(e)
+
+
+def _resultados(copia: Path, uni: list[str], e2e: list[str], minutos: int = 10) -> tuple[dict, list[str]]:
+    """Ejecuta esos ficheros en la copia y devuelve ({(nombre de fichero, título): «pasa»|«falla»|«saltado»}, errores).
+    Un fichero que no carga (importa algo que aún no existe) no deja resultados: sus tests cuentan como «falla».
+    Los e2e van con un puerto propio: con el del proyecto, Playwright reutilizaría un servidor ya en marcha, que puede
+    ser el de otro código (reuseExistingServer)."""
+    res, errores = {}, []
+    if uni:
+        out = copia / ".hsdd-rojo-vitest.json"
+        rc, _ = _corre(copia, ["npx", "vitest", "run", "--reporter=json", f"--outputFile={out}", *uni], minutos)
+        try:
+            d = json.loads(out.read_text(encoding="utf-8"))
+            for f in d.get("testResults", []):
+                nombre = Path(f.get("name") or "").name
+                for a in f.get("assertionResults", []):
+                    st = a.get("status")
+                    res[(nombre, (a.get("title") or "").strip())] = "pasa" if st == "passed" else "falla" if st == "failed" else "saltado"
+                if not f.get("assertionResults"):
+                    res[(nombre, "*")] = "falla"
+        except (OSError, ValueError):
+            errores.append(f"vitest no dejó resultados (salida {rc})")
+        finally:
+            out.unlink(missing_ok=True)
+    if e2e:
+        rc, so = _corre(copia, ["npx", "playwright", "test", "--reporter=json", *e2e], minutos, {"PORT": str(_puerto_libre())})
+        try:
+            d = json.loads(so[so.index("{"):] if "{" in so else so)
+
+            def recorre(s):
+                for sp in s.get("specs", []):
+                    sts = [t.get("status") for t in sp.get("tests", [])]
+                    res[(Path(sp.get("file") or s.get("file") or "").name, (sp.get("title") or "").strip())] = (
+                        "saltado" if sts and all(x == "skipped" for x in sts) else "pasa" if sp.get("ok") and sts else "falla")
+                for x in s.get("suites", []):
+                    recorre(x)
+            for s in d.get("suites", []):
+                recorre(s)
+            for e in d.get("errors", []):   # un fichero que no carga
+                m = re.search(r"([\w.-]+\.spec\.[cm]?[jt]s)", json.dumps(e))
+                if m:
+                    res.setdefault((m.group(1), "*"), "falla")
+        except (ValueError, AttributeError):
+            errores.append(f"playwright no dejó resultados (salida {rc})")
+    return res, errores
+
+
+def _copia_en(repo: Path, ref: str, destino: Path) -> None:
+    """Un worktree de `ref` en `destino`, con los node_modules del repo enlazados."""
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(destino), ref], check=True, capture_output=True)
+    if (repo / "node_modules").is_dir():
+        (destino / "node_modules").symlink_to(repo / "node_modules")
+
+
+def _quita_copia(repo: Path, c: Path) -> None:
+    subprocess.run(["pkill", "-f", f"{c}/node_modules/"], capture_output=True)   # servidores que dejaron los e2e
+    subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(c)], capture_output=True)
+
+
+def rojo(repo: Path, fase, base: str | None = None, acc: dict | None = None, minutos: int = 15) -> dict:
+    """Los tests de los criterios de la FASE, ejecutados sobre el árbol previo a ella con sus ficheros de HEAD (los
+    tests, sus helpers y la configuración de la suite). → {base, ejecutado, criterios, con_rojo, vacios, sin_ejecutar}."""
+    import tempfile, time
+    t0 = time.time()
+    acc = acc if acc is not None else aceptacion(repo, fase)
+    base = base or base_de_fase(repo, fase)
+    out = {"base": base, "ejecutado": False, "criterios": 0, "con_rojo": 0, "vacios": [], "sin_ejecutar": []}
+    if not base:
+        out["error"] = "no hay árbol previo a la FASE (ni fase-<N-1>-accepted ni un commit antes de src/)"
+        return out
+    ligados = _tests_ligados(repo, acc)
+    out["criterios"] = len(ligados)
+    if not ligados:
+        return out
+    d = Path(tempfile.mkdtemp(prefix="hsdd-rojo-"))
+    previo = d / "previo"
+    try:
+        _copia_en(repo, base, previo)
+        # de HEAD: los tests ligados, lo que los sostiene (helpers, fixtures, configuración) y nada de src/
+        ficheros = sorted({t[0] for c in ligados for t in c["tests"]} | set(_soporte_tests(repo)))
+        for rel in ficheros:
+            contenido = subprocess.run(["git", "-C", str(repo), "show", f"HEAD:{rel}"], capture_output=True).stdout
+            if not contenido and not (repo / rel).is_file():
+                continue
+            p = previo / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(contenido or (repo / rel).read_bytes())
+        if not (previo / "node_modules").exists():
+            # sin node_modules en el repo (la caja no los devuelve): se instalan los de HEAD, sin scripts, como los mutantes
+            rc, _ = _corre(previo, ["npm", "ci" if (previo / "package-lock.json").exists() else "install", "--ignore-scripts",
+                                    "--no-audit", "--no-fund"], 10)
+            if rc != 0:
+                raise OSError(f"no se pudieron instalar las dependencias en el árbol previo (npm, salida {rc})")
+        uni = sorted({t[0] for c in ligados for t in c["tests"] if not t[2]})
+        e2e = sorted({t[0] for c in ligados for t in c["tests"] if t[2]})
+        res, errores = _resultados(previo, uni, e2e, minutos)
+        out["ejecutado"] = bool(res)
+        if errores:
+            out["errores"] = errores
+        for c in ligados:
+            sts = []
+            for rel, tit, _ in c["tests"]:
+                n = Path(rel).name
+                sts.append((f"{rel} › {tit}", res.get((n, tit)) or res.get((n, "*"))))
+            base_c = {"req": c["req"], "ac": c["ac"]}
+            if any(s == "falla" for _, s in sts):
+                out["con_rojo"] += 1
+            elif sts and all(s == "pasa" for _, s in sts):
+                out["vacios"].append({**base_c, "tests": [t for t, _ in sts], "resultado": f"pasa sin el código de la FASE (en {base})",
+                                      "grave": False})
+            else:
+                out["sin_ejecutar"].append({**base_c, "tests": [t for t, s in sts if s != "pasa"],
+                                            "resultado": "sin ejecutar en el árbol previo" if not any(s == "saltado" for _, s in sts)
+                                            else "saltado en el árbol previo", "grave": False})
+    except (subprocess.CalledProcessError, OSError) as e:
+        out["error"] = f"no se pudo preparar el árbol previo ({base}): {str(e)[:200]}"
+    finally:
+        _quita_copia(repo, previo)
+        shutil.rmtree(d, ignore_errors=True)
+    out["segundos"] = round(time.time() - t0)
+    return out
+
+
 def lint_capturas(repo: Path, fase: str | None = None) -> list[dict]:
     """`sdd lint --captures` del método (antes de aceptar): captura tras una comprobación por API sin aserción en
     pantalla, captura tomada por un test que no cita su criterio (club, REQ-F-008 AC4), una imagen para muchos
@@ -940,6 +1140,15 @@ def de_aceptacion(repo: Path, fase: str | None, con_mutantes: bool = True) -> di
     res = {"repo": str(repo), "fase": fase, "sha": git(repo, "rev-parse", "--short", "HEAD").strip(),
            "congelados": congelados(repo, _ultima_aceptacion(repo)), "capturas": capturas(repo, acc), "coherencia": coherencia(repo),
            "vinculos": [x for x in vinculos(repo, acc) if x.get("grave")], "lint_capturas": lint_capturas(repo, fase)}
+    # E3: ¿los tests de los criterios de la FASE fallan sin su código? Aviso; HSDD_ROJO=0 lo apaga (y se dice)
+    if con_mutantes and fase is not None and (repo / "src").is_dir():
+        if os.environ.get("HSDD_ROJO", "").strip() == "0":
+            res["rojo"] = {"error": "apagado con HSDD_ROJO=0"}
+        else:
+            try:
+                res["rojo"] = rojo(repo, fase, acc=acc)
+            except Exception as e:   # no se pudo: se dice, no se inventa
+                res["rojo"] = {"error": str(e)[:300]}
     if con_mutantes and os.environ.get("HSDD_MUTANTES", "").strip() == "0":   # apagados a mano: se dice
         res["mutantes_error"] = "apagados con HSDD_MUTANTES=0"
     elif con_mutantes and (repo / "src").is_dir():
@@ -1055,6 +1264,10 @@ if __name__ == "__main__":
         copia = Path(sys.argv[3]).resolve()
         res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(),
                "mutantes": mutantes(repo, copia, aceptacion(repo), solo_must="--todos" not in sys.argv)}
+    elif cmd == "rojo":   # rojo <repo> --fase N [--base REF]: los tests de los criterios de la FASE en el árbol previo
+        fa = sys.argv[sys.argv.index("--fase") + 1] if "--fase" in sys.argv else "0"
+        ba = sys.argv[sys.argv.index("--base") + 1] if "--base" in sys.argv else None
+        res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(), "rojo": rojo(repo, fa, ba)}
     elif cmd in ("congelados", "coherencia"):
         res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(), cmd: globals()[cmd](repo)}
     else:

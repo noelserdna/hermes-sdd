@@ -229,6 +229,17 @@ def _fidelidad(repo: Path, n: str | None) -> list:
     leves = [x for x in lint if not x.get("grave")]
     if leves:
         av.append(_aviso("capturas-avisos", f"{len(leves)} aviso(s) de las capturas, p. ej. {_captura_txt(leves[0])}"))
+    ro = r.get("rojo") or {}
+    if ro.get("error"):
+        av.append(_aviso("rojo-sin-comprobar", f"No se pudo comprobar si los tests de los criterios fallan sin el código de la FASE: {ro['error']}"))
+    if ro.get("vacios"):
+        cs = [f"{x['req']} AC{x['ac']}" for x in ro["vacios"]]
+        av.append(_aviso("sin-rojo", f"{len(cs)} de {ro.get('criterios', '?')} criterio(s) con tests que pasan sin el código de la FASE "
+                         f"(copiados sobre {ro.get('base')}): {', '.join(cs[:8])}{'…' if len(cs) > 8 else ''}. "
+                         "O el test no prueba el criterio o el criterio ya se cumplía antes: míralo"))
+    if ro.get("sin_ejecutar"):
+        av.append(_aviso("rojo-sin-ejecutar", f"{len(ro['sin_ejecutar'])} criterio(s) sin la prueba del rojo (sus tests no corrieron o se "
+                         f"saltaron en el árbol previo), p. ej. {ro['sin_ejecutar'][0]['req']} AC{ro['sin_ejecutar'][0]['ac']}"))
     if r.get("mutantes_error"):
         av.append(_aviso("mutantes-sin-hacer", f"No se pudieron probar los mutantes (si cambia un texto, ¿algún test lo nota?): {r['mutantes_error']}"))
     # Un control que no corrió se dice: «sin hallazgos» no es «sin comprobar» (material-montana11: 47 de 49 mutantes
