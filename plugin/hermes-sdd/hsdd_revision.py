@@ -240,6 +240,17 @@ def _fidelidad(repo: Path, n: str | None) -> list:
     if ro.get("sin_ejecutar"):
         av.append(_aviso("rojo-sin-ejecutar", f"{len(ro['sin_ejecutar'])} criterio(s) sin la prueba del rojo (sus tests no corrieron o se "
                          f"saltaron en el árbol previo), p. ej. {ro['sin_ejecutar'][0]['req']} AC{ro['sin_ejecutar'][0]['ac']}"))
+    ml = r.get("mutantes_logica") or {}
+    if ml.get("error"):
+        av.append(_aviso("mutantes-logica-sin-hacer", f"No se pudieron probar los mutantes de lógica (si cambia un borde o una guarda, ¿algún test lo nota?): {ml['error']}"))
+    for x in (ml.get("sobreviven") or [])[:8]:
+        av.append(_aviso("mutante-logica", f"{x['fichero']}:{x['linea']}: con «{x['despues']}» en vez de «{x['antes']}» ({x['tipo']}) "
+                         "ningún test de los criterios de la FASE falla"))
+    if len(ml.get("sobreviven") or []) > 8:
+        av.append(_aviso("mutante-logica", f"… y {len(ml['sobreviven']) - 8} mutante(s) de lógica más que sobreviven (en .sdd/hermes/fidelidad-{n or 'global'}.json)"))
+    if ml.get("sin_ejecutar"):
+        av.append(_aviso("mutantes-logica-sin-ejecutar", f"{ml['sin_ejecutar']} de {ml.get('mutantes')} mutantes de lógica sin ejecutar"
+                         + (f" (tope de {ml['tope']} {'min' if isinstance(ml.get('tope'), float) else 'mutantes'})" if ml.get("tope") else "")))
     if r.get("mutantes_error"):
         av.append(_aviso("mutantes-sin-hacer", f"No se pudieron probar los mutantes (si cambia un texto, ¿algún test lo nota?): {r['mutantes_error']}"))
     # Un control que no corrió se dice: «sin hallazgos» no es «sin comprobar» (material-montana11: 47 de 49 mutantes

@@ -5,6 +5,7 @@ tests y evidencias, y de que los tests no se cambian para que todo encaje.
     hsdd_fidelidad.py todo <repo> [--json]          las cinco comprobaciones
     hsdd_fidelidad.py congelados|vinculos|capturas|coherencia <repo> [--json]
     hsdd_fidelidad.py rojo <repo> --fase N [--base REF] [--json]
+    hsdd_fidelidad.py logica <repo> --fase N [--base REF] [--minutos M] [--json]
 
   congelados   tests, helpers, fixtures y configuraciones de tests que existían al aceptar una FASE (tag
                fase-N-accepted) y se cambiaron después: cada cambio necesita una autorización firmada por el notario
@@ -1111,6 +1112,206 @@ def rojo(repo: Path, fase, base: str | None = None, acc: dict | None = None, min
     return out
 
 
+# ── 7. mutantes de lógica (E3) ──────────────────────────────────────────────────────────────────────────────────────
+# Los mutantes de texto no tocan reglas. Estos cambian, solo en las líneas de src/ que tocó la FASE: cada comparador
+# (el borde: > frente a >=, === frente a !==), cada guarda `if (…) throw/return` (permiso, titular, return temprano:
+# la condición pasa a `false`) y cada constante numérica (+1). Se pasan los tests de los criterios de la FASE; si
+# todos siguen pasando, el mutante sobrevive y se avisa con fichero y línea. Con tope de tiempo: lo que no cabe se
+# cuenta. Comparten copias, caja y caché con los de texto.
+_CMP = {">=": ">", "<=": "<", ">": ">=", "<": "<=", "===": "!==", "!==": "===", "==": "!=", "!=": "=="}
+_FUENTE_LOGICA = re.compile(r"\.(?:[cm]?js|jsx|ts|tsx)$")
+_PRIORIDAD = {"comparador": 0, "guarda": 1, "constante": 2}
+
+
+def _enmascara(l: str) -> str:
+    """La línea con el contenido de las cadenas y el comentario final cambiados por espacios (misma longitud)."""
+    out, i, q = list(l), 0, None
+    while i < len(l):
+        ch = l[i]
+        if q:
+            if ch == "\\":
+                out[i] = " "
+                if i + 1 < len(l):
+                    out[i + 1] = " "
+                i += 2
+                continue
+            if ch == q:
+                q = None
+            else:
+                out[i] = " "
+        elif ch in "'\"`":
+            q = ch
+        elif l.startswith("//", i):
+            return "".join(out[:i]) + " " * (len(l) - i)
+        i += 1
+    return "".join(out)
+
+
+def _cierra(m: str, i: int) -> int:
+    """La posición del paréntesis que cierra el que abre en i (-1 si no cierra en la línea)."""
+    n = 0
+    for j in range(i, len(m)):
+        n += (m[j] == "(") - (m[j] == ")")
+        if n == 0:
+            return j
+    return -1
+
+
+def _mutaciones_linea(l: str) -> list[tuple[str, str]]:
+    """[(tipo, línea mutada)] de una línea de código: comparador, guarda y constante. Nada en comentarios, textos,
+    imports ni marcado (HTML en plantillas)."""
+    if _COMENTARIO.match(l) or re.match(r"\s*(import|export\s+\{[^}]*\}\s+from)\b", l) or re.search(r"</?[a-zA-Z][\w-]*[\s>/]", _enmascara(l)):
+        return []
+    m, out = _enmascara(l), []
+    for x in re.finditer(r"(?<=\s)(===|!==|>=|<=|==|!=|>|<)(?=\s)", m):
+        out.append(("comparador", l[:x.start()] + _CMP[x.group(1)] + l[x.end():]))
+    for x in re.finditer(r"\bif\s*\(", m):
+        c = _cierra(m, x.end() - 1)
+        resto = m[c + 1:].lstrip() if c > 0 else ""
+        if c > 0 and (re.match(r"(throw|return)\b", resto) or re.match(r"\{[^}]*\b(throw|return)\b", resto)) and l[x.end():c].strip() != "false":
+            out.append(("guarda", l[:x.end()] + "false" + l[c:]))
+    for x in re.finditer(r"(?<![\w.$])(\d+)(?![\w.])", m):
+        out.append(("constante", l[:x.start()] + str(int(x.group(1)) + 1) + l[x.end():]))
+    return out
+
+
+def _lineas_tocadas(repo: Path, base: str) -> dict[str, list[int]]:
+    """{fichero de src/: [líneas de HEAD añadidas o cambiadas desde base]}."""
+    out: dict[str, list[int]] = {}
+    f = None
+    for l in git(repo, "diff", "-U0", "--no-color", "--no-ext-diff", f"{base}", "HEAD", "--", "src").splitlines():
+        if l.startswith("+++ "):
+            f = l[6:] if l.startswith("+++ b/") else None
+        elif l.startswith("@@") and f and _FUENTE_LOGICA.search(f):
+            m = re.search(r"\+(\d+)(?:,(\d+))?", l)
+            ini, n = int(m.group(1)), int(m.group(2) or 1)
+            out.setdefault(f, []).extend(range(ini, ini + n))
+    return out
+
+
+import threading as _threading
+_E2E_UNO = _threading.Lock()
+
+
+def _mata(copia: Path, uni: list, e2e: list, minutos: int) -> tuple[bool, bool]:
+    """(muere con un unitario, muere con un e2e): para al primer fallo; si ya lo ve un unitario no corre los e2e.
+    Los e2e, de uno en uno aunque haya varias copias: comparten node_modules (probablemente se pisan la caché de Vite) y
+    a la vez fallan solos (montana12: con 3 copias a la vez «morían» los 8 mutantes de sesiones.js; de uno en uno, 4
+    sobreviven, el del borde de 30 minutos entre ellos)."""
+    mu = bool(uni) and _corre(copia, ["npx", "vitest", "run", "--bail=1", *uni], minutos)[0] != 0
+    me = False
+    if not mu and e2e:
+        with _E2E_UNO:
+            me = _corre(copia, ["npx", "playwright", "test", "--max-failures=1", *e2e], minutos, {"PORT": str(_puerto_libre())})[0] != 0
+    return mu, me
+
+
+def mutantes_logica(repo: Path, copia: Path, acc: dict, base: str | None, minutos: float | None = None,
+                    copias: list[Path] | None = None) -> dict:
+    """Mutantes de lógica en las líneas de src/ tocadas desde `base` (el árbol previo a la FASE), contra los tests de
+    los criterios de la FASE. Tope: HSDD_MUT_LOGICA_MIN minutos (20) y HSDD_MUT_LOGICA_MAX mutantes (150)."""
+    import time
+    t0 = time.time()
+    minutos = float(os.environ.get("HSDD_MUT_LOGICA_MIN", "20") or 20) if minutos is None else minutos
+    tope_n = int(os.environ.get("HSDD_MUT_LOGICA_MAX", "150") or 150)
+    out = {"base": base, "lineas": 0, "mutantes": 0, "ejecutados": 0, "de_cache": 0, "muertos": 0, "sobreviven": [],
+           "sin_ejecutar": 0}
+    if not base:
+        out["error"] = "no hay árbol previo a la FASE: no se sabe qué líneas tocó"
+        return out
+    tocadas = _lineas_tocadas(repo, base)
+    out["lineas"] = sum(len(v) for v in tocadas.values())
+    todos = []
+    for rel, ns in tocadas.items():
+        p = copia / rel
+        if not p.is_file():
+            continue
+        lineas = p.read_text(encoding="utf-8", errors="replace").split("\n")
+        for n in ns:
+            if 0 < n <= len(lineas):
+                for tipo, nueva in _mutaciones_linea(lineas[n - 1]):
+                    todos.append((rel, n, tipo, lineas[n - 1], nueva))
+    todos.sort(key=lambda x: _PRIORIDAD[x[2]])
+    out["mutantes"] = len(todos)
+    if not todos:
+        return out
+    ligados = _tests_ligados(copia, acc)
+    uni = sorted({t[0] for c in ligados for t in c["tests"] if not t[2]})
+    e2e = sorted({t[0] for c in ligados for t in c["tests"] if t[2]})
+    if not (uni or e2e):
+        out["error"] = "los criterios de la FASE no tienen tests enlazados: nada con qué probar los mutantes"
+        out["sin_ejecutar"] = len(todos)
+        return out
+    persistente = _leer_cache(repo)
+    soporte = _hash_ficheros(copia, _soporte_tests(copia))
+    tests_h = _hash_ficheros(copia, [*uni, *e2e])
+    app = _hash_ficheros(copia, [str(p.relative_to(copia)) for p in (copia / "src").rglob("*") if p.is_file()])
+    # línea base: los tests de los criterios pasan sin mutar nada (si no, cualquier mutante «muere» y no dice nada)
+    pb = "logica-base:" + _sha(app.encode(), soporte.encode(), tests_h.encode())
+    if pb not in persistente["r"]:
+        if any(_mata(copia, uni, e2e, 10)) and any(_mata(copia, uni, e2e, 10)):
+            out["error"] = "los tests de los criterios de la FASE ya fallan sin mutar nada: los mutantes no dirían nada"
+            out["sin_ejecutar"] = len(todos)
+            return out
+        persistente["r"][pb] = {"r": [True], "t": time.time()}
+    limite = t0 + minutos * 60
+    claves = {}
+    for i, (rel, n, tipo, antes, nueva) in enumerate(todos):
+        claves[i] = "logica:" + _sha(rel.encode(), str(n).encode(), nueva.encode(), _hash_ficheros(copia, [rel]).encode(),
+                                     tests_h.encode(), soporte.encode(), "|".join(uni).encode(), "|".join(e2e).encode())
+    resultados: dict[int, tuple] = {}
+    pendientes = []
+    for i in range(len(todos)):
+        if claves[i] in persistente["r"]:
+            resultados[i] = tuple(persistente["r"][claves[i]]["r"])
+            out["de_cache"] += 1
+        elif len(pendientes) + out["de_cache"] < tope_n:
+            pendientes.append(i)
+    if pendientes:
+        import queue, threading
+        libres: "queue.Queue[Path]" = queue.Queue()
+        for c in (copias or [copia]):
+            libres.put(Path(c))
+        cerrojo = threading.Lock()
+
+        def trabajo(i):
+            if time.time() >= limite:
+                return
+            c = libres.get()
+            rel, n, tipo, antes, nueva = todos[i]
+            f = c / rel
+            original = f.read_text(encoding="utf-8", errors="replace")
+            try:
+                ls = original.split("\n")
+                ls[n - 1] = nueva
+                f.write_text("\n".join(ls), encoding="utf-8")
+                r = _mata(c, uni, e2e, 5)
+            finally:
+                f.write_text(original, encoding="utf-8")
+                libres.put(c)
+            with cerrojo:
+                resultados[i] = r
+                out["ejecutados"] += 1
+                persistente["r"][claves[i]] = {"r": list(r), "t": time.time()}
+                _guardar_cache(repo, persistente)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(copias or [copia])) as ex:
+            list(ex.map(trabajo, pendientes))
+    for i, (rel, n, tipo, antes, nueva) in enumerate(todos):
+        if i not in resultados:
+            out["sin_ejecutar"] += 1
+        elif any(resultados[i]):
+            out["muertos"] += 1
+        else:
+            out["sobreviven"].append({"fichero": rel, "linea": n, "tipo": tipo, "antes": antes.strip(), "despues": nueva.strip(),
+                                      "resultado": "ningún test de los criterios de la FASE lo detecta", "grave": False})
+    if out["sin_ejecutar"]:
+        out["tope"] = minutos if time.time() >= limite else tope_n
+    out["segundos"] = round(time.time() - t0)
+    _guardar_cache(repo, persistente)
+    return out
+
+
 def lint_capturas(repo: Path, fase: str | None = None) -> list[dict]:
     """`sdd lint --captures` del método (antes de aceptar): captura tras una comprobación por API sin aserción en
     pantalla, captura tomada por un test que no cita su criterio (club, REQ-F-008 AC4), una imagen para muchos
@@ -1181,6 +1382,15 @@ def de_aceptacion(repo: Path, fase: str | None, con_mutantes: bool = True) -> di
                     subprocess.run(["npx", "playwright", "install", "chromium"], cwd=copia, capture_output=True, timeout=600)
             res["mutantes_cache"] = {}
             res["mutantes"] = mutantes(repo, copia, acc, stats=res["mutantes_cache"], copias=[copia, *extra])
+            # E3: mutantes de lógica en las líneas de src/ de la FASE (aviso; HSDD_MUT_LOGICA=0 los apaga y se dice)
+            if fase is not None:
+                if os.environ.get("HSDD_MUT_LOGICA", "").strip() == "0":
+                    res["mutantes_logica"] = {"error": "apagados con HSDD_MUT_LOGICA=0"}
+                else:
+                    try:
+                        res["mutantes_logica"] = mutantes_logica(repo, copia, acc, base_de_fase(repo, fase), copias=[copia, *extra])
+                    except Exception as e:
+                        res["mutantes_logica"] = {"error": str(e)[:300]}
         except Exception as e:   # sin copia no hay mutantes: se dice, no se inventa
             res["mutantes_error"] = str(e)[:300]
         finally:
@@ -1268,6 +1478,23 @@ if __name__ == "__main__":
         fa = sys.argv[sys.argv.index("--fase") + 1] if "--fase" in sys.argv else "0"
         ba = sys.argv[sys.argv.index("--base") + 1] if "--base" in sys.argv else None
         res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(), "rojo": rojo(repo, fa, ba)}
+    elif cmd == "logica":   # logica <repo> --fase N [--base REF] [--minutos M]: mutantes de lógica en copias de HEAD
+        import tempfile
+        fa = sys.argv[sys.argv.index("--fase") + 1] if "--fase" in sys.argv else "0"
+        ba = sys.argv[sys.argv.index("--base") + 1] if "--base" in sys.argv else base_de_fase(repo, fa)
+        mi = float(sys.argv[sys.argv.index("--minutos") + 1]) if "--minutos" in sys.argv else None
+        d = Path(tempfile.mkdtemp(prefix="hsdd-mutl-"))
+        cs = []
+        try:
+            for k in range(max(1, int(os.environ.get("HSDD_MUT_COPIAS", "3") or 1))):
+                _copia_en(repo, "HEAD", d / f"c{k}")
+                cs.append(d / f"c{k}")
+            ml = mutantes_logica(repo, cs[0], aceptacion(repo, fa), ba, mi, copias=cs)
+        finally:
+            for c in cs:
+                _quita_copia(repo, c)
+            shutil.rmtree(d, ignore_errors=True)
+        res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(), "mutantes_logica": ml}
     elif cmd in ("congelados", "coherencia"):
         res = {"repo": str(repo), "sha": git(repo, "rev-parse", "--short", "HEAD").strip(), cmd: globals()[cmd](repo)}
     else:
