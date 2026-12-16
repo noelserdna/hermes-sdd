@@ -15,6 +15,7 @@ cat > "$T/bin/container" <<'FALSO'
 echo "$*" >> "$FALSO_LOG"
 case "$1 ${2:-}" in
   "system status"|"image inspect") [ -z "${FALSO_SIN_CAJA:-}" ]; exit ;;
+  "system start"|build*) [ -z "${FALSO_SIN_CAJA:-}" ]; exit ;;   # sin caja: ni arranca ni se construye (E3b)
   run*) ;;
   *) exit 0 ;;
 esac

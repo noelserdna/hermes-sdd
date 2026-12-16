@@ -240,12 +240,12 @@ SIN_CAJA = ("sin comprobar: no hay caja (Docker o Apple container con la imagen 
 
 def _caja(original: Path, copia: Path, tmp: Path, entorno: dict) -> tuple[Path, str | None, str]:
     """Corre templates/caja/desplegable.sh en la caja sobre la copia → (salida, error, dónde)."""
-    from hsdd_reejecucion import RAIZ, caja
-    c = caja(original)
+    from hsdd_reejecucion import RAIZ, caja_y_motivo
+    c, motivo = caja_y_motivo(original)
     sal = tmp / "salida"
     sal.mkdir(exist_ok=True)
     if not c:
-        return sal, SIN_CAJA, ""
+        return sal, SIN_CAJA + (f". Falta: {motivo}" if motivo else ""), ""
     cache = Path(os.environ.get("HERMES_SDD_CAJA_CACHE") or Path.home() / ".cache" / "hermes-sdd-caja")
     cache.mkdir(parents=True, exist_ok=True)
     nombre = f"sdd-despliegue-{os.getpid()}"

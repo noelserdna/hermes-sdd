@@ -9,8 +9,8 @@ el cierre, antes de abrir la puerta:
 
 1. Copia limpia de HEAD en un temporal (git clone: ni lo ignorado ni lo que quedó sin commit).
 2. templates/caja/pruebas.mjs corre allí `test` y `acceptance` del Stack Profile, los e2e contra el build de producción y
-   lo que falle, dos veces. En la caja (la imagen de executors/caja.sh, SIN token ni acceso a ~/.hermes) si la hay; si no,
-   en este ordenador con un entorno mínimo. Sus informes se guardan fuera del repo ($HERMES_SDD_HOME/reejecucion/…), donde
+   lo que falle, dos veces. En la caja (la imagen de executors/caja.sh, SIN token ni acceso a ~/.hermes; Apple container
+   se arranca y la imagen se construye como allí) si se puede; si no, en este ordenador con un entorno mínimo. Sus informes se guardan fuera del repo ($HERMES_SDD_HOME/reejecucion/…), donde
    el ejecutor no escribe; si el código no cambió desde la última vez, valen esos y no se repite nada.
 3. Publica en .sdd/junit: los informes del ejecutor con el resultado del arnés en cada caso (conservan sus adjuntos: las
    capturas y los vídeos son de aquella ejecución). Un caso que no está en la suite se quita. Lo que el ejecutor no
@@ -88,29 +88,54 @@ def _almacen(repo: Path) -> Path:
     return casa / "reejecucion" / f"{re.sub(r'[^A-Za-z0-9-]+', '-', Path(r).name)}-{hashlib.sha256(r.encode()).hexdigest()[:8]}"
 
 
-def caja(repo: Path) -> tuple[str, str] | None:
-    """(runtime, imagen) de la caja local, si está lista; None: en este ordenador. No construye ni arranca nada."""
+def caja_y_motivo(repo: Path) -> tuple[tuple[str, str] | None, str]:
+    """((runtime, imagen), "") de la caja local, preparada como la prepara executors/caja.sh: Apple container parado (su
+    estado normal en el Mac) se arranca con `container system start` y la imagen que falta se construye (y se para el
+    constructor). Si no se puede: (None, qué falta y cómo se arregla, con el mensaje del ejecutor)."""
     if os.environ.get("HSDD_REEJECUTA_CAJA", "").strip() == "0":
-        return None
+        return None, "apagada con HSDD_REEJECUTA_CAJA=0"
     conf = {}
     try:
-        conf = json.loads((repo / ".sdd/hermes/hermes-sdd.json").read_text()).get("caja") or {}
+        conf = json.loads((Path(repo) / ".sdd/hermes/hermes-sdd.json").read_text()).get("caja") or {}
     except (OSError, ValueError, AttributeError):
         pass
     rt = conf.get("runtime") or ("container" if shutil.which("container") else "docker")
     if rt not in ("container", "docker") or not shutil.which(rt):
-        return None
+        return None, f"no está «{rt}» para la caja local (Apple container o Docker)"
     if rt == "container" and subprocess.run([rt, "system", "status"], capture_output=True).returncode != 0:
-        return None
+        try:
+            ok = subprocess.run([rt, "system", "start"], capture_output=True, timeout=300).returncode == 0
+        except subprocess.TimeoutExpired:
+            ok = False
+        if not ok:
+            return None, "Apple container no está en marcha: «container system start»"
     img = "hermes-sdd-caja:" + hashlib.sha1((RAIZ / "templates/caja/Containerfile").read_bytes()).hexdigest()[:12]
-    if rt == "docker" and platform.system() == "Linux":
+    bargs = []
+    if rt == "docker" and platform.system() == "Linux":   # el agente de la caja es el usuario de aquí (executors/caja.sh)
         img += f"-u{os.getuid()}"
-    return (rt, img) if subprocess.run([rt, "image", "inspect", img], capture_output=True).returncode == 0 else None
+        bargs = ["--build-arg", f"CAJA_UID={os.getuid()}"]
+    if subprocess.run([rt, "image", "inspect", img], capture_output=True).returncode != 0:
+        try:
+            r = subprocess.run([rt, "build", "-t", img, *bargs, "-f", str(RAIZ / "templates/caja/Containerfile"),
+                                str(RAIZ / "templates/caja")], capture_output=True, text=True, timeout=3600)
+            err = "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:].replace("\n", " ")
+        except subprocess.TimeoutExpired:
+            err = "pasó de una hora"
+        if rt == "container":   # el constructor es otra máquina de 2 GB: con 8 GB en el Mac no puede quedarse encendido
+            subprocess.run([rt, "builder", "stop"], capture_output=True)
+        if err:
+            return None, f"no se pudo construir la imagen de la caja ({img}): {err}"
+    return (rt, img), ""
+
+
+def caja(repo: Path) -> tuple[str, str] | None:
+    """(runtime, imagen) de la caja local, arrancada y con su imagen; None: no se pudo (el motivo, caja_y_motivo)."""
+    return caja_y_motivo(repo)[0]
 
 
 def _ejecutar(repo: Path, salida: Path) -> dict:
     """Corre pruebas.mjs sobre una copia limpia de HEAD; deja los informes en <salida> y devuelve su resultado.json."""
-    c = caja(repo)
+    c, motivo = caja_y_motivo(repo)
     tope = int(os.environ.get("HSDD_REEJECUTA_MAX_S") or 1800)
     tmp = Path(tempfile.mkdtemp(prefix="hsdd-pruebas-")).resolve()
     copia, sal = tmp / "proyecto", tmp / "salida"
@@ -153,6 +178,8 @@ def _ejecutar(repo: Path, salida: Path) -> dict:
         elif not res.get("terminado") and not res.get("error"):
             res["error"] = "se cortó a medias: " + (tmp / "orden.log").read_text(errors="replace").strip()[-300:]
         res.update(donde="caja" if c else "anfitrion", total_s=round(time.time() - t0))
+        if not c and motivo:
+            res["sin_caja"] = motivo
         shutil.rmtree(salida, ignore_errors=True)
         shutil.copytree(sal, salida)
         return res
