@@ -649,6 +649,15 @@ def _en_caja(cmd: list[str], copia: Path, caja: tuple[str, str, Path]) -> list[s
             "-u", str(os.getuid()), "-e", "HOME=/tmp", *[x for v in vol for x in ("-v", v)], "-w", str(copia), img, *cmd]
 
 
+def _vitest_mayor(copia: Path | None) -> int:
+    """La versión mayor de vitest instalada en la copia (2 si no se sabe: la de los proyectos del banco)."""
+    try:
+        v = json.loads((Path(copia) / "node_modules" / "vitest" / "package.json").read_text(encoding="utf-8"))["version"]
+        return int(str(v).split(".")[0])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 2
+
+
 def _comando(cmd: list[str], copia: Path | None = None) -> list[str]:
     """La suite con poca prioridad y pocos workers: los mutantes corren mientras Hermes trabaja (club: con la máquina a
     load 12, Hermes perdió un worker). HSDD_MUT_WORKERS (2 por omisión) y HSDD_MUT_NICE (10; 0 = sin nice)."""
@@ -657,7 +666,9 @@ def _comando(cmd: list[str], copia: Path | None = None) -> list[str]:
     if cmd[:3] == ["npx", "playwright", "test"] and not any(a.startswith("--workers") for a in cmd):
         cmd.insert(3, f"--workers={w}")
     elif cmd[:3] == ["npx", "vitest", "run"] and not any(a.startswith("--maxWorkers") for a in cmd):
-        cmd[3:3] = [f"--maxWorkers={w}", "--minWorkers=1"]   # vitest 2: sin un mínimo que no lo supere, no arranca
+        # vitest 2: sin un mínimo que no lo supere, no arranca; vitest 4+ ya no tiene --minWorkers y se niega a arrancar
+        # con él (club, vitest 5.1.0)
+        cmd[3:3] = [f"--maxWorkers={w}", *(["--minWorkers=1"] if _vitest_mayor(copia) < 4 else [])]
     n = os.environ.get("HSDD_MUT_NICE", "10").strip()
     if n and n != "0" and shutil.which("nice"):
         cmd = ["nice", "-n", n, *cmd]
