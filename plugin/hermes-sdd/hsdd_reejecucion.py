@@ -27,6 +27,7 @@ HSDD_REEJECUTA_MAX_S es su tope de tiempo (1800).
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -88,9 +89,17 @@ def _almacen(repo: Path) -> Path:
     return casa / "reejecucion" / f"{re.sub(r'[^A-Za-z0-9-]+', '-', Path(r).name)}-{hashlib.sha256(r.encode()).hexdigest()[:8]}"
 
 
+def _parar_caja(rt: str) -> None:
+    """Para Apple container (una máquina virtual: en un Mac de 8 GB no puede quedarse encendida). Solo se registra si lo
+    arrancó este proceso; con otra caja en marcha, o sin poder saberlo, se deja como está."""
+    r = subprocess.run([rt, "ls", "-q"], capture_output=True, text=True)
+    if r.returncode == 0 and not r.stdout.strip():
+        subprocess.run([rt, "system", "stop"], capture_output=True)
+
+
 def caja_y_motivo(repo: Path) -> tuple[tuple[str, str] | None, str]:
     """((runtime, imagen), "") de la caja local, preparada como la prepara executors/caja.sh: Apple container parado (su
-    estado normal en el Mac) se arranca con `container system start` y la imagen que falta se construye (y se para el
+    estado normal en el Mac) se arranca con `container system start`, y se para al acabar el proceso, y la imagen que falta se construye (y se para el
     constructor). Si no se puede: (None, qué falta y cómo se arregla, con el mensaje del ejecutor)."""
     if os.environ.get("HSDD_REEJECUTA_CAJA", "").strip() == "0":
         return None, "apagada con HSDD_REEJECUTA_CAJA=0"
@@ -103,6 +112,7 @@ def caja_y_motivo(repo: Path) -> tuple[tuple[str, str] | None, str]:
     if rt not in ("container", "docker") or not shutil.which(rt):
         return None, f"no está «{rt}» para la caja local (Apple container o Docker)"
     if rt == "container" and subprocess.run([rt, "system", "status"], capture_output=True).returncode != 0:
+        atexit.register(_parar_caja, rt)   # lo que enciende el arnés lo apaga el arnés, al acabar este proceso
         try:
             ok = subprocess.run([rt, "system", "start"], capture_output=True, timeout=300).returncode == 0
         except subprocess.TimeoutExpired:

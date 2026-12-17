@@ -25,7 +25,7 @@ REPO=$(cd "$1" && pwd); NOMBRE=$2; PROMPT=$3; MODELO=${4:-}
 RUN="$(date +%Y%m%d-%H%M%S)-$(printf '%s' "$NOMBRE" | tr -c 'A-Za-z0-9-' '-')"
 DIR="$REPO/.sdd/hermes"; mkdir -p "$DIR/runs"
 OUT="$DIR/runs/$RUN.json"; ERR="$DIR/runs/$RUN.err"
-TMP=$(mktemp -d); S="$TMP/salida"; mkdir -p "$S"; NOMBRE_C="sdd-$RUN"; RT=""
+TMP=$(mktemp -d); S="$TMP/salida"; mkdir -p "$S"; NOMBRE_C="sdd-$RUN"; RT=""; ARRANCADA=""
 INICIO=$(date +%s); MIN=0
 cd "$REPO"
 
@@ -38,6 +38,8 @@ salir() {  # salir <outcome> <reason> [extra-json]
 limpiar() {
   [ -n "$RT" ] && "$RT" stop "$NOMBRE_C" >/dev/null 2>&1
   [ -n "$RT" ] && "$RT" rm -f "$NOMBRE_C" >/dev/null 2>&1
+  # Apple container es una máquina virtual: si la encendió esta etapa y no hay otra caja en marcha, se apaga (8 GB)
+  if [ -n "$ARRANCADA" ]; then local otras; otras=$(container ls -q 2>/dev/null) && [ -z "$otras" ] && container system stop >/dev/null 2>&1; ARRANCADA=""; fi
   git update-ref -d "refs/sdd-caja/$RUN" 2>/dev/null
   rm -rf "$TMP"
 }
@@ -50,8 +52,10 @@ RT=$(cfg runtime)
 if [ -z "$RT" ]; then command -v container >/dev/null && RT=container || RT=docker; fi
 command -v "$RT" >/dev/null || salir failed "no está «${RT}» para la caja local (Apple container o Docker)"
 if [ "$RT" = container ]; then
-  container system status >/dev/null 2>&1 || container system start >/dev/null 2>>"$ERR" ||
-    salir failed "Apple container no está en marcha: «container system start»"
+  if ! container system status >/dev/null 2>&1; then
+    ARRANCADA=1
+    container system start >/dev/null 2>>"$ERR" || salir failed "Apple container no está en marcha: «container system start»"
+  fi
 fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] || salir failed "el proyecto tiene cambios sin commit: la caja empieza desde un commit"
 . "$ROOT/lib/token-caja.sh"
