@@ -20,6 +20,8 @@ case "$1 ${2:-}" in
   "system status") [ -f "$FALSO_ESTADO/encendido" ]; exit ;;
   "system start") [ -z "${FALSO_NO_ARRANCA:-}" ] || { echo "no arranca" >&2; exit 1; }; touch "$FALSO_ESTADO/encendido"; exit 0 ;;
   "image inspect") [ -f "$FALSO_ESTADO/imagen" ]; exit ;;
+  "system stop") rm -f "$FALSO_ESTADO/encendido"; exit 0 ;;
+  "ls "*) [ -z "${FALSO_OTRA:-}" ] || echo "$FALSO_OTRA"; exit "${FALSO_LS_RC:-0}" ;;
   "builder stop") exit 0 ;;
   build*) [ -z "${FALSO_NO_CONSTRUYE:-}" ] || { echo "sin red" >&2; exit 1; }; touch "$FALSO_ESTADO/imagen"; exit 0 ;;
 esac
@@ -64,4 +66,27 @@ jq -e --arg i "$IMG" '.sin_caja == true and (.motivo | contains("no se pudo cons
 limpio
 o=$(HSDD_REEJECUTA_CAJA=0 caja)
 jq -e '.caja == null' <<< "$o" >/dev/null 2>&1 && ! grep -q "^system start\\|^build" "$T/falso.log" && ok "HSDD_REEJECUTA_CAJA=0: sin caja y sin arrancar nada" || bad "apagada: $o"
+
+# 6. E3c-parar (dueño, 16-dic): lo que enciende el arnés lo apaga el arnés. Apple container es una máquina virtual y en un
+# Mac de 8 GB se quedaba encendida tras la primera comprobación. Solo si lo arrancó él y si no hay otra caja en marcha.
+limpio; touch "$T/estado/imagen"; caja >/dev/null
+[ ! -f "$T/estado/encendido" ] && [ "$(tail -1 "$T/falso.log")" = "system stop" ] \
+  && ok "lo arrancó la comprobación: al acabar lo para" || bad "se queda encendido: $(tr '\n' ';' < "$T/falso.log")"
+limpio; touch "$T/estado/imagen" "$T/estado/encendido"; caja >/dev/null
+[ -f "$T/estado/encendido" ] && ok "ya estaba encendido: no lo toca" || bad "paró lo que no arrancó: $(tr '\n' ';' < "$T/falso.log")"
+limpio; touch "$T/estado/imagen"; FALSO_OTRA=otra-caja caja >/dev/null
+[ -f "$T/estado/encendido" ] && ok "con otra caja en marcha: no lo para" || bad "dejó sin máquina a otra caja: $(tr '\n' ';' < "$T/falso.log")"
+limpio; touch "$T/estado/imagen"; FALSO_LS_RC=1 caja >/dev/null
+[ -f "$T/estado/encendido" ] && ok "si no se sabe si hay otra caja: no lo para" || bad "paró sin saber: $(tr '\n' ';' < "$T/falso.log")"
+
+# 7. el ejecutor igual, en las dos salidas: aquí la corta la falta de commit, después de arrancar
+ejecutor() { bash "$ROOT/executors/caja.sh" "$T/p" prueba "hola" 2>&1 | tail -1; }
+mkdir -p "$T/p"; git -C "$T/p" init -q; echo a > "$T/p/a"; git -C "$T/p" add a; git -C "$T/p" -c user.name=x -c user.email=x@x commit -qm a; echo b > "$T/p/a"
+limpio; touch "$T/estado/imagen"; o=$(ejecutor)
+jq -e '.outcome == "failed" and (.reason | test("sin commit"))' <<< "$o" >/dev/null 2>&1 && grep -qx "system start" "$T/falso.log" && [ ! -f "$T/estado/encendido" ] \
+  && ok "ejecutor: lo arrancó él y al acabar lo para" || bad "ejecutor lo deja encendido: $o / $(tr '\n' ';' < "$T/falso.log")"
+limpio; touch "$T/estado/imagen" "$T/estado/encendido"; o=$(ejecutor)
+[ -f "$T/estado/encendido" ] && ok "ejecutor: ya estaba encendido, no lo toca" || bad "ejecutor paró lo que no arrancó: $o"
+limpio; touch "$T/estado/imagen"; o=$(FALSO_OTRA=otra-caja ejecutor)
+[ -f "$T/estado/encendido" ] && ok "ejecutor: con otra caja en marcha no lo para" || bad "ejecutor dejó sin máquina a otra caja: $o"
 exit $fail
