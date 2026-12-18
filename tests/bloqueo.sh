@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# E4 — de aviso a bloqueo: los controles nuevos de la Tanda 3 (E1-E3) que dieron 0 falsos rojos sobre montana10-12 sin
+# parche dejan de ser un aviso y bloquean (mediciones/tanda-3 en la wiki). Un bloque por control. Sin LLM ni caja, sobre
+# copias del banco: el resultado de cada comprobación es el que dio de verdad sobre ese proyecto (medido en E4).
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BANCO="$ROOT/tests/fixtures/banco"; TEXTOS="$ROOT/plugin/hermes-sdd/hsdd_textos.py"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
+copia() { rm -rf "$T/$1"; cp -R "$BANCO/$1" "$T/$1"; rm -rf "$T/$1/.sdd/hermes/desplegable.json"; mkdir -p "$T/$1/.sdd/hermes"; }
+blk() { python3 "$TEXTOS" blockers "$@" 2>/dev/null || echo '[]'; }
+
+# ── E4-despliegue: la app que no arranca como en producción, o que instalada desde cero no deja entrar a nadie, es un
+# BLOCKER de la entrega (antes, aviso grave). montana12: el README no dice cómo crear la primera cuenta (M3a: nadie
+# puede entrar); montana10 y montana11 arrancan y su README crea la primera cuenta (medido en la caja, 7 s cada uno).
+copia material-montana12
+cat > "$T/material-montana12/.sdd/hermes/desplegable.json" <<'EOF'
+{"ok": true, "fallos": [], "hecho": ["en una copia limpia del commit", "README con cómo arrancarla", "instala sus dependencias (npm ci)", "se construye (npm run build)", "arranca con npm start y responde (HTTP 200)", "escucha fuera de localhost"], "donde": "caja", "segundos": 6,
+ "primer_acceso": {"ok": false, "fallos": ["la app tiene cuentas (contraseñas en src/server/app.js) y el README no dice cómo crear la primera cuenta ni con qué se entra la primera vez: instalada desde cero, nadie puede usarla"], "hecho": [], "paso": []}}
+EOF
+M12="$T/material-montana12"
+o=$(blk "$M12" | jq -c '[.[] | select(.origen == "desplegable")]')
+jq -e 'length == 1 and (.[0] | .abierto == true and (.id | startswith("IF-DESP-")) and .fichero == "README.md" and (.frase | test("primera cuenta")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-despliegue: montana12 sin primer acceso sale como BLOCKER abierto de la entrega (README.md)" || bad "E4-despliegue montana12: $o"
+o=$(blk "$M12" 0 | jq -c '[.[] | select(.origen == "desplegable")]')
+[ "$o" = "[]" ] && ok "E4-despliegue: en la puerta de una FASE no sale (es del cierre)" || bad "E4-despliegue FASE-0: $o"
+id=$(blk "$M12" | jq -r '[.[] | select(.origen == "desplegable")][0].id')
+echo "{\"id\":\"$id\",\"fichero\":\"README.md\",\"decision\":\"asumido\",\"motivo\":\"la cuenta la crea el club a mano\",\"por\":\"Ana\",\"puerta\":\"g1\"}" >> "$M12/acceptance/blockers.jsonl"
+o=$(blk "$M12" | jq -c '[.[] | select(.origen == "desplegable")]')
+[ "$id" != null ] && [ "$o" = "[]" ] && ok "E4-despliegue: asumido con su motivo en acceptance/blockers.jsonl, deja de salir abierto" || bad "E4-despliegue asumido: $o"
+# no arranca como en producción (el taller: solo 127.0.0.1, sin start): BLOCKER sobre package.json
+copia material-montana12
+echo '{"ok": false, "fallos": ["no hay script start en package.json"], "hecho": [], "donde": "caja", "primer_acceso": {"ok": true, "fallos": [], "paso": ["npm run seed"]}}' > "$T/material-montana12/.sdd/hermes/desplegable.json"
+o=$(blk "$T/material-montana12" | jq -c '[.[] | select(.origen == "desplegable")]')
+jq -e 'length == 1 and (.[0] | .fichero == "package.json" and (.frase | test("start")))' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-despliegue: la app que no arranca como en producción es BLOCKER (package.json)" || bad "E4-despliegue no desplegable: $o"
+# sin caja (ok null) no se sabe: sigue como aviso grave, no bloquea (no es un fallo del proyecto)
+echo '{"ok": null, "sin_caja": true, "motivo": "no hay caja", "fallos": [], "hecho": []}' > "$T/material-montana12/.sdd/hermes/desplegable.json"
+o=$(blk "$T/material-montana12" | jq -c '[.[] | select(.origen == "desplegable")]')
+[ "$o" = "[]" ] && ok "E4-despliegue: sin caja (sin comprobar) no es BLOCKER" || bad "E4-despliegue sin caja: $o"
+for p in material-montana10 material-montana11; do
+  copia $p
+  echo '{"ok": true, "fallos": [], "hecho": ["arranca con npm start y responde (HTTP 200)"], "donde": "caja", "primer_acceso": {"ok": true, "fallos": [], "paso": ["npm run seed"]}}' > "$T/$p/.sdd/hermes/desplegable.json"
+  o=$(blk "$T/$p" | jq -c '[.[] | select(.origen == "desplegable")]')
+  [ "$o" = "[]" ] && ok "E4-despliegue: $p (arranca y deja entrar) no tiene BLOCKER" || bad "E4-despliegue $p: $o"
+done
+
+exit $fail
