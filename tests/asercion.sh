@@ -3,7 +3,7 @@
 # `sdd lint --quotes` (metodo/scripts/lib/quotes.mjs) buscaba el literal en el fichero entero: un test vacío con el
 # literal en el título, en una aserción negada o en una constante que no se usa daba 0 errores (0 de 3). Ahora, por
 # bloque de test: el literal tiene que estar en el test cuyo título cita el criterio, dentro de un expect/assert (o del
-# `ve:` de su captura). Entra como AVISO (Q-06; Q-07 para la cláusula de Q-04), no como error.
+# `ve:` de su captura). Entra como AVISO (Q-06); Q-07, para la cláusula de Q-04, es error desde E4 (0 falsos rojos).
 # Datos reales: material-montana12 del banco, test de REQ-NF-001 AC2 (tests/integration/aislamiento.test.js) y el
 # parche sembrado E-01. Solo lee el banco: trabaja sobre copias temporales.
 set -uo pipefail
@@ -22,7 +22,7 @@ avisos() { python3 - "$T/$1.json" "$2" "$3" "$4" "$F" <<'PY'
 import json, sys
 j = json.load(open(sys.argv[1])); code, req, ac, f = sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 print(sum(1 for x in j["findings"] if x["code"] == code and x["req"] == req and x["ac"] == ac and x["file"] == f
-          and (code not in ("Q-06", "Q-07") or x["severity"] == "warn")))
+          and x["severity"] == {"Q-06": "warn", "Q-07": "error"}.get(code, x["severity"])))
 PY
 }
 # edita <copia> <de> <a>: cambia un texto (que tiene que estar una sola vez) dentro del bloque de REQ-NF-001 AC2
@@ -61,8 +61,8 @@ copia constante; edita constante "expect(r.cuerpo).toEqual(DENEGADO);" "const es
 
 # Los avisos no cambian los errores: la puerta sigue igual (entra como aviso)
 for c in negada constante; do
-  python3 -c "import json,sys; j=json.load(open(sys.argv[1])); sys.exit(0 if all(x['severity']!='error' for x in j['findings'] if x['code'] in ('Q-06','Q-07')) else 1)" "$T/$c.json" \
-    || bad "$c: Q-06/Q-07 salen como error, no como aviso"
+  python3 -c "import json,sys; j=json.load(open(sys.argv[1])); sys.exit(0 if all(x['severity']!='error' for x in j['findings'] if x['code'] == 'Q-06') else 1)" "$T/$c.json" \
+    || bad "$c: Q-06 sale como error, no como aviso"
 done
 python3 -c "import json,sys; a,b=(json.load(open(f))['summary']['errors'] for f in sys.argv[1:]); sys.exit(0 if a==b else 1)" "$T/limpia.json" "$T/negada.json" \
   && ok "Q-06 es aviso: el número de errores no cambia" || bad "la aserción negada cambia los errores del lint"
@@ -81,6 +81,6 @@ open(p, "w").write(s)
 PY
 lint clausula
 [ "$(avisos clausula Q-04 REQ-NF-001 2)" = 0 ] || bad "cláusula: Q-04 ya lo veía"
-[ "$(avisos clausula Q-07 REQ-NF-001 2)" -ge 1 ] && ok "cláusula afirmada en el test de otro criterio: aviso Q-07" \
+[ "$(avisos clausula Q-07 REQ-NF-001 2)" -ge 1 ] && ok "cláusula afirmada en el test de otro criterio: Q-07 (error desde E4)" \
   || bad "cláusula afirmada en el test de otro criterio no da aviso Q-07"
 exit $fail

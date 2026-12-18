@@ -36,7 +36,8 @@
 //               the criterion asks for every case, not one of them. A person may except it as a literal (below).
 // Per test block (JS/TS, sdd-pipeline E2), two warnings that never fail the lint — see testBlocks below:
 //   Q-06 warn   the literal is in the file (Q-03 passes) but no test whose title cites the criterion asserts it.
-//   Q-07 warn   the clause passes Q-04 but is asserted outside the tests that cite the criterion.
+//   Q-07 error  the clause passes Q-04 but is asserted outside the tests that cite the criterion (a warning until E4:
+//               0 false alarms on the saved projects).
 //   Q-08 warn   a browser test citing the criterion asserts a calendar date (2026-11-30, 30/11/2026) while the web app
 //               reads the real clock (new Date(), dayjs() or moment() in the code index.html loads) and nothing fixes the
 //               browser's clock (page.clock, context.clock, a Date in addInitScript; in the file, a file it imports or
@@ -349,7 +350,7 @@ export function findQuotes(comments) {
 // must sit inside an assertion (or the `ve:` of a capture) of the test whose title — or an enclosing describe's — cites
 // the criterion. Two warnings, never errors:
 //   Q-06 warn   the literal passes Q-03 but no test citing the criterion asserts it.
-//   Q-07 warn   the clause passes Q-04 but its clause comment and assertion are not inside a test citing the criterion.
+//   Q-07 error  the clause passes Q-04 but its clause comment and assertion are not inside a test citing the criterion.
 const BLOCK_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"]);
 const BLOCK_CALL = /(?<![\w$.])(describe|context|suite|it|test|specify)((?:\s*\.\s*(?:only|skip|todo|concurrent|serial|parallel|sequential|fixme|fail|failing|describe))*)\s*\(\s*(['"`])/g;
 const NEGATED = /\.not\b|\bassert\s*\.\s*(?:not\w*|doesNot\w*)|\bt\s*\.\s*(?:not\w*|false|falsy)\b|\btoHaveCount\s*\(\s*0\s*\)|\.toBeFalsy\b|\.toBeHidden\b|\.toBeUndefined\b|\.toBeNull\b/;
@@ -511,7 +512,7 @@ function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf
         for (let k = q.line - 1; k < Math.min(z, q.line + 10); k++) if (ASSERT.test(codeLines[k] || "")) return true;
         return false;
       }));
-      if (!inside) out.push({ code: "Q-07", severity: "warn", ...base, line: ok.length ? ok[0].line : lineAt(first.at), clause: c.clause, kind: c.kind,
+      if (!inside) out.push({ code: "Q-07", severity: "error", ...base, line: ok.length ? ok[0].line : lineAt(first.at), clause: c.clause, kind: c.kind,
         message: `the clause "${c.clause}" of ${req.id} AC${ac} is asserted in the file, but not inside a test citing the criterion (${where}): move its clause comment and assertion into that test` });
     }
     // Q-08: a fixed calendar date asserted in the browser while the web app reads the real clock (once per test)

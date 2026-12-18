@@ -69,7 +69,7 @@
 //       10 lines · Q-05 error, an alternative of a GIVEN/WHEN list joined by o/or missing from the code · Q-06 warn
 //       (JS/TS), a literal of the THEN is in the file but no test whose title (or describe) cites the criterion has it
 //       inside an assertion or a capture's `ve:` (a title, an unused constant or a negated assertion do not count) ·
-//       Q-07 warn, a Q-04 clause asserted outside the tests that cite the criterion · Q-08 warn, a browser test of the
+//       Q-07 error, a Q-04 clause asserted outside the tests that cite the criterion · Q-08 warn, a browser test of the
 //       criterion asserts a calendar date (2026-11-30, 30/11/2026) while the web app reads the real clock (new Date() in
 //       what index.html loads) and nothing fixes the browser's clock (page.clock, context.clock): it fails once the date
 //       is past. Literal: text between "…", '…', «…», “…” or ‘…’, and between backticks only after THEN/ENTONCES
