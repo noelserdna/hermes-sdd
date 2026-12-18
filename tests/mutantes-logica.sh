@@ -6,8 +6,8 @@
 # de esas líneas, se pasan los tests de los criterios de la FASE y se avisa de los que sobreviven. Con tope de tiempo:
 # lo que no da tiempo a ejecutar se cuenta y se dice. Solo avisa.
 # Sobre el banco: montana12, src/server/servicios/sesiones.js (FASE-0). La caducidad es `> limite` («con exactamente el
-# límite sigue viva», Q-spec-auditor-001). El mutante `>=` es el parche sembrado del borde de 30 minutos (P-06 en
-# montana11); el único test de REQ-F-001 AC6 avanza 31 minutos, así que sobrevive y tiene que salir.
+# límite sigue viva», Q-spec-auditor-001). El mutante `>=` es el parche sembrado del borde de 30 minutos (P-06, rehecho en
+# montana12 en E4); el único test de REQ-F-001 AC6 avanza 31 minutos, así que sobrevive y tiene que salir.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'pkill -f "$T/" 2>/dev/null; rm -rf "$T"' EXIT

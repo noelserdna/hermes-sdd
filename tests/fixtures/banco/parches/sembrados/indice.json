@@ -130,8 +130,10 @@
    },
    "origen": "análisis 11 (borde de los 30 minutos superviviente), M2c (excluido en montana11), Q-spec-auditor-001 de montana12",
    "tests_del_proyecto": {
-    "vitest": "pendiente de medir",
-    "rojos": [],
+    "vitest": "319 pasan, 1 fallan, 0 saltados",
+    "rojos": [
+     "INV-SOC-005 caducidad por inactividad INV-SOC-005 D-PA-001 con exactamente 30 minutos sin actividad la sesión sigue abierta (no cita ningún criterio: no está entre los tests de REQ-F-001)"
+    ],
     "e2e": "sin ejecutar (no hay navegador en la caja de medición)"
    }
   },
