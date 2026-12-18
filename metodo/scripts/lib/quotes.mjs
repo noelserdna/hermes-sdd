@@ -38,7 +38,7 @@
 //   Q-06 warn   the literal is in the file (Q-03 passes) but no test whose title cites the criterion asserts it.
 //   Q-07 error  the clause passes Q-04 but is asserted outside the tests that cite the criterion (a warning until E4:
 //               0 false alarms on the saved projects).
-//   Q-08 warn   a browser test citing the criterion asserts a calendar date (2026-11-30, 30/11/2026) while the web app
+//   Q-08 error  a browser test citing the criterion asserts a calendar date (2026-11-30, 30/11/2026) while the web app
 //               reads the real clock (new Date(), dayjs() or moment() in the code index.html loads) and nothing fixes the
 //               browser's clock (page.clock, context.clock, a Date in addInitScript; in the file, a file it imports or
 //               playwright.config): the test fails once that date is past (club, sdd-pipeline E2b).
@@ -520,7 +520,7 @@ function blockFindings({ file, code, byScenario, named, reqTexts, clauseQuotesOf
       const fecha = regions.get(b).map((r) => r.text.match(CALENDAR_DATE)).find(Boolean)?.[0];
       if (!fecha || dated.has(b) || !clock.reads() || clock.fixed()) continue;
       dated.add(b);
-      out.push({ code: "Q-08", severity: "warn", ...base, line: lineAt(b.at), literal: fecha,
+      out.push({ code: "Q-08", severity: "error", ...base, line: lineAt(b.at), literal: fecha,
         message: `${req.id} AC${ac}: a browser test asserts the calendar date "${fecha}" («${b.title.slice(0, 80)}», line ${lineAt(b.at)}) while the web app reads the real clock (${clock.reads()}) and nothing fixes the browser's clock (page.clock.setFixedTime, context.clock.install…): once that date is past the test fails — fix the clock in the test, as the server's is` });
     }
   }

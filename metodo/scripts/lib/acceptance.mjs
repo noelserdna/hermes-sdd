@@ -1188,6 +1188,7 @@ function adversarialLine(ledger) {
 const gapText = (g) => g.code === "Q-02" ? `quote not current (Q-02 ${g.file}:${g.line})`
   : g.code === "Q-04" ? `clause "${clip(g.clause, 40)}" not asserted on its own (Q-04 ${g.file}:${g.line})`
   : g.code === "Q-07" ? `clause "${clip(g.clause, 40)}" asserted outside the tests that cite it (Q-07 ${g.file}:${g.line})`
+  : g.code === "Q-08" ? `calendar date "${clip(g.literal, 20)}" asserted with the browser on the real clock (Q-08 ${g.file}:${g.line})`
   : g.code === "Q-05" ? `alternative "${clip(g.literal, 40)}" not exercised (Q-05 ${g.file}:${g.line})`
   : `literal "${clip(g.literal, 40)}" not in the test (Q-03 ${g.file}:${g.line})`;
 /** One line on literal gaps (sdd lint --quotes) for the PR block and the report, or null when there is none. */
