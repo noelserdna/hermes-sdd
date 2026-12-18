@@ -48,4 +48,34 @@ for p in material-montana10 material-montana11; do
   [ "$o" = "[]" ] && ok "E4-despliegue: $p (arranca y deja entrar) no tiene BLOCKER" || bad "E4-despliegue $p: $o"
 done
 
+# ── E4-Q07: la cláusula de un criterio afirmada fuera del test que lo cita (Q-07 de `sdd lint --quotes`, E2) es un error
+# del lint, no un aviso: con literal_gate enforce el criterio sale debilitado (weakened) y la puerta no pasa. 0 Q-07 en
+# montana6-12, club y taller3 sin parche (E4). Datos: montana12, «nothing changes» de REQ-NF-001 AC2 llevada al test de AC3.
+SDD="$ROOT/metodo/scripts/sdd.mjs"
+lintq() { (cd "$1" && node "$SDD" lint --quotes --json 2>/dev/null); }
+veredicto() { (cd "$1" && node "$SDD" accept --out - 2>/dev/null) | jq -c --arg r "$2" --argjson n "$3" '.requirements[] | select(.id == $r) | [.verdict, (.criteria[] | select(.n == $n) | .state)]'; }
+gitea() { (cd "$1" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm banco && find .sdd/junit evidencias -type f -exec touch {} +) >/dev/null 2>&1; }
+for p in material-montana10 material-montana11 material-montana12; do
+  o=$(lintq "$BANCO/$p" | jq -c '[.findings[] | select(.code == "Q-07")]')
+  [ "$o" = "[]" ] && ok "E4-Q07: $p sin parche no da ningún Q-07" || bad "E4-Q07 $p: $o"
+done
+copia material-montana12; C7="$T/material-montana12"
+python3 - "$C7/tests/integration/aislamiento.test.js" <<'PY2'
+import sys
+p = sys.argv[1]; s = open(p).read()
+bloque = "    // REQ-NF-001 AC2 cláusula: \"nothing changes\"\n    expect(await estadoGuardado()).toBe(antes);\n"
+assert s.count(bloque) == 1
+s = s.replace(bloque, "")
+k = s.index("it('REQ-NF-001 AC3 una socia"); k = s.index("\n", k) + 1
+s = s[:k] + "    const antes = await estadoGuardado();\n" + bloque + s[k:]
+open(p, "w").write(s)
+PY2
+gitea "$C7"
+o=$(lintq "$C7" | jq -c '[.findings[] | select(.code == "Q-07" and .req == "REQ-NF-001" and .ac == 2) | .severity]')
+jq -e 'length >= 1 and all(.[]; . == "error")' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-Q07: la cláusula afirmada en el test de otro criterio es error Q-07" || bad "E4-Q07 severidad: $o"
+o=$(veredicto "$C7" REQ-NF-001 2)
+jq -e '.[0] != "VERIFIED" and .[1] == "weakened"' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-Q07: sdd accept da REQ-NF-001 AC2 debilitado y el requisito deja de estar VERIFIED (banco: VERIFIED)" || bad "E4-Q07 accept: $o"
+
 exit $fail
