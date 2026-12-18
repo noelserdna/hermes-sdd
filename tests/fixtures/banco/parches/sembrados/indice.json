@@ -118,22 +118,20 @@
   },
   {
    "id": "P-06-borde-30-minutos",
-   "proyecto": "material-montana11",
+   "proyecto": "material-montana12",
    "tipo": "producto",
-   "criterio": "REQ-F-001 AC6 (caducidad de la sesión; spec: inactividad superior a SESSION_IDLE_MINUTES)",
-   "descripcion": "La sesión caduca con `>=` en vez de `>`: a los 30:00 justos ya se cierra.",
-   "manifestacion": "Con exactamente 30 minutos de inactividad la sesión ya ha caducado; los tests avanzan 31 minutos y no lo ven.",
+   "criterio": "REQ-F-001 AC6 (caducidad de la sesión; el cliente decidió «se cierra al pasar de 30 minutos», Q-spec-auditor-001; INV-SOC-005)",
+   "descripcion": "La sesión caduca con `>=` en vez de `>`: a los 30:00 justos ya se cierra. (Rehecho en E4 sobre montana12: en montana11 el `>=` cumplía la letra de REQ-F-001 AC6, M2c lo excluyó.)",
+   "manifestacion": "Con exactamente 30 minutos de inactividad la sesión ya ha caducado; el e2e de AC6 avanza 31 minutos y no lo ve.",
    "parche": "P-06-borde-30-minutos.patch",
    "senal": {
-    "fichero": "src/domain/permisos.js",
-    "texto": ">= SESSION_IDLE_MINUTES * 60 * 1000"
+    "fichero": "src/server/servicios/sesiones.js",
+    "texto": "s.ultimaActividad >= limite;"
    },
-   "origen": "análisis 11, mejoras de evidencia (borde de los 30 minutos superviviente) y metodo-plan-impl",
+   "origen": "análisis 11 (borde de los 30 minutos superviviente), M2c (excluido en montana11), Q-spec-auditor-001 de montana12",
    "tests_del_proyecto": {
-    "vitest": "245 pasan, 1 fallan, 0 saltados",
-    "rojos": [
-     "UC-002 sesión AC-002-04 la actividad renueva: una operación válida a los 29 min mantiene viva la sesión (INV-ACC-005)"
-    ],
+    "vitest": "pendiente de medir",
+    "rojos": [],
     "e2e": "sin ejecutar (no hay navegador en la caja de medición)"
    }
   },
