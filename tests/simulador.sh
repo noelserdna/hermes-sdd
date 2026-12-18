@@ -197,7 +197,9 @@ esc_entrega() {
     case "$t" in
       # la grabación tiene un requisito de cobertura sin medir: la entrega sale bloqueada y solo vale eximirlo (N25 en
       # material-montana3: «eximo» dejó la puerta en error)
-      entrega:) if jq -e '.bloqueo' "$HERMES_SDD_HOME/puertas/$p.json" >/dev/null; then decide "$p" eximo "La cobertura se mide al terminar todas las FASEs"
+      # E4: la app grabada no arranca como en producción (sin «start» ni README): BLOCKER IF-DESP; si no hay nada que
+      # eximir, la puerta ofrece ⚠️ asumo en vez de ✅ (decide lo cambia solo)
+      entrega:) if jq -e '.bloqueo and ([.opciones[].verbo] | index("eximo") != null)' "$HERMES_SDD_HOME/puertas/$p.json" >/dev/null; then decide "$p" eximo "La cobertura se mide al terminar todas las FASEs"
                 else decide "$p" acepto; fi; return 1 ;;
       *) camino_feliz "$p" ;;
     esac
@@ -215,6 +217,8 @@ esc_entrega() {
   local pe; pe=$(grep -l '"tipo": "entrega"' "$HERMES_SDD_HOME"/puertas/*.json 2>/dev/null | head -1)
   [ -n "$pe" ] && jq -r .texto "$pe" | grep -q "quedaron para la siguiente entrega" \
     && ok "entrega: la puerta de entrega enseña lo aplazado" || bad "entrega: la puerta no enseña lo aplazado"
+  [ -n "$pe" ] && jq -e '[.blockers[]?.id] | any(startswith("IF-DESP-"))' "$pe" >/dev/null && jq -r .texto "$pe" | grep -q "instalado la app desde cero" \
+    && ok "entrega: la app grabada no arranca como en producción y la puerta lo lleva como BLOCKER IF-DESP (E4)" || bad "entrega: sin BLOCKER IF-DESP ($(jq -c '.blockers' "$pe" 2>/dev/null))"
   local pf; pf=$(grep -l '"tipo": "fase"' "$HERMES_SDD_HOME"/puertas/*.json 2>/dev/null | head -1)
   [ -n "$pf" ] && jq -r .texto "$pf" | grep -q "queda anotado para la siguiente entrega" && ! jq -r .texto "$pf" | grep -q "abre un cambio de requisitos" \
     && ok "entrega: la puerta de la FASE anuncia lo que hará (anotarlo), no un cambio de requisitos" || bad "entrega: texto de la puerta de FASE"
