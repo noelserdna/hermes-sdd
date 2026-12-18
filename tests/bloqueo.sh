@@ -11,7 +11,7 @@ copia() { rm -rf "$T/$1"; cp -R "$BANCO/$1" "$T/$1"; rm -rf "$T/$1/.sdd/hermes/d
 blk() { python3 "$TEXTOS" blockers "$@" 2>/dev/null || echo '[]'; }
 
 # ── E4-despliegue: la app que no arranca como en producción, o que instalada desde cero no deja entrar a nadie, es un
-# BLOCKER de la entrega (antes, aviso grave). montana12: el README no dice cómo crear la primera cuenta (M3a: nadie
+# BLOCKER de la entrega (antes, aviso grave; montana12 tiene además 18 BLOCKER reales de su revisión de código). montana12: el README no dice cómo crear la primera cuenta (M3a: nadie
 # puede entrar); montana10 y montana11 arrancan y su README crea la primera cuenta (medido en la caja, 7 s cada uno).
 copia material-montana12
 cat > "$T/material-montana12/.sdd/hermes/desplegable.json" <<'EOF'
@@ -24,6 +24,9 @@ jq -e 'length == 1 and (.[0] | .abierto == true and (.id | startswith("IF-DESP-"
   && ok "E4-despliegue: montana12 sin primer acceso sale como BLOCKER abierto de la entrega (README.md)" || bad "E4-despliegue montana12: $o"
 o=$(blk "$M12" 0 | jq -c '[.[] | select(.origen == "desplegable")]')
 [ "$o" = "[]" ] && ok "E4-despliegue: en la puerta de una FASE no sale (es del cierre)" || bad "E4-despliegue FASE-0: $o"
+t=$(cd "$ROOT/plugin/hermes-sdd" && python3 -c "import sys, json, hsdd_textos as t; b = [x for x in t.blockers(__import__('pathlib').Path(sys.argv[1])) if x.get('origen') == 'desplegable']; print(t._cabeza_blk(b)); print(chr(10).join(t._bloque_blockers(b)))" "$M12" 2>&1)
+grep -q "instalada desde cero la app no sirve tal cual" <<< "$t" && grep -q "El arnés ha instalado la app desde cero" <<< "$t" && grep -q "IF-DESP-.*README.md" <<< "$t" && ! grep -q "revisión de código" <<< "$t" \
+  && ok "E4-despliegue: la puerta de entrega lo dice con sus palabras (no como un BLOCKER de la revisión de código)" || bad "E4-despliegue texto: $t"
 id=$(blk "$M12" | jq -r '[.[] | select(.origen == "desplegable")][0].id')
 echo "{\"id\":\"$id\",\"fichero\":\"README.md\",\"decision\":\"asumido\",\"motivo\":\"la cuenta la crea el club a mano\",\"por\":\"Ana\",\"puerta\":\"g1\"}" >> "$M12/acceptance/blockers.jsonl"
 o=$(blk "$M12" | jq -c '[.[] | select(.origen == "desplegable")]')

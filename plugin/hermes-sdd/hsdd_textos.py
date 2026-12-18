@@ -1358,11 +1358,35 @@ def blockers(repo: Path, fase: str | None = None, todos: bool = False) -> list[d
                 b["decision"], b["abierto"] = d, False
             if todos or b["abierto"]:
                 out.append(b)
-    for b in _blockers_reejecucion(repo):
+    for b in _blockers_reejecucion(repo) + (_blockers_desplegable(repo) if fase in (None, "") else []):
         if (d := dec.get((b["fichero"], b["id"]))):
             b["decision"], b["abierto"] = d, False
         if todos or b["abierto"]:
             out.append(b)
+    return out
+
+
+def _blockers_desplegable(repo: Path) -> list[dict]:
+    """E4: lo que comprobó el cierre en la caja (hsdd_desplegable → .sdd/hermes/desplegable.json). Si la app no arranca
+    como en producción, o instalada desde cero nadie puede entrar, es un BLOCKER de la entrega: se arregla o se asume con
+    un motivo firmado. Antes era un aviso grave; sobre montana10-12 sin parche dio 0 falsos rojos (montana12, sin primer
+    acceso, es el defecto que encontró la auditoría ciega). Sin caja (ok null) no se sabe: sigue siendo aviso."""
+    try:
+        d = json.loads((repo / ".sdd" / "hermes" / "desplegable.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    def uno(fichero: str, titulo: str, fallos: list) -> None:
+        frase = "; ".join(str(x) for x in fallos if x) or titulo
+        num = int(hashlib.sha256(f"{fichero}\n{titulo}".encode()).hexdigest(), 16) % 10 ** 6
+        out.append({"id": f"IF-DESP-{num:06d}", "fase": "", "fichero": fichero, "linea": 1, "origen": "desplegable",
+                    "titulo": titulo, "frase": frase, "evidencia": ".sdd/hermes/desplegable.json",
+                    "estado": "falla en una instalación limpia", "abierto": True})
+    if d.get("ok") is False:
+        uno("package.json", "la app no arranca como en producción", d.get("fallos") or [])
+    pa = d.get("primer_acceso") or {}
+    if pa.get("ok") is False:
+        uno("README.md", "instalada desde cero, nadie puede entrar", pa.get("fallos") or [])
     return out
 
 
@@ -1416,6 +1440,12 @@ def _bloque_blockers(blk: list | None, enteros: int = 8) -> list[str]:
         t = f"• {b['id']}" + (f" · {_corta(b['titulo'], 110)}" if b.get("titulo") else "") + f" ({b['fichero']}:{b['linea']})"
         return t + (f"\n  {b['frase']}" if frase and b.get("frase") else "")
     lineas = [linea(b, i < enteros) for i, b in enumerate(blk)]
+    de = [b for b in blk if b.get("origen") == "desplegable"]
+    if de:   # E4: la instalación limpia del cierre, con sus palabras
+        return _bloque_blockers([b for b in blk if b not in de], enteros) + [
+            "‼️ El arnés ha instalado la app desde cero, como en producción, y no sirve tal cual:\n"
+            + "\n".join(linea(b, True) for b in de)
+            + "\nPara entregarla así tienes que decir por qué se puede asumir (queda firmado a tu nombre); si no, ❌ Rechazar y se arregla."]
     re_ = [b for b in blk if b.get("origen") == "reejecucion"]
     if re_:   # las pruebas en rojo, con sus palabras; lo demás, como siempre
         n = len(re_)
@@ -1434,7 +1464,12 @@ CABEZA_BLOCKER = "⛔ Los requisitos pasan su comprobación, pero la revisión d
 CABEZA_REEJECUCION = "⛔ Los requisitos pasan su comprobación, pero hay pruebas que fallan cuando el arnés las vuelve a pasar (abajo)."
 
 
+CABEZA_DESPLEGABLE = "⛔ Los requisitos pasan su comprobación, pero instalada desde cero la app no sirve tal cual (abajo)."
+
+
 def _cabeza_blk(blk: list) -> str:
+    if all(b.get("origen") == "desplegable" for b in blk):
+        return CABEZA_DESPLEGABLE
     return CABEZA_REEJECUCION if all(b.get("origen") == "reejecucion" for b in blk) else CABEZA_BLOCKER
 
 
