@@ -78,4 +78,18 @@ o=$(veredicto "$C7" REQ-NF-001 2)
 jq -e '.[0] != "VERIFIED" and .[1] == "weakened"' <<< "$o" >/dev/null 2>&1 \
   && ok "E4-Q07: sdd accept da REQ-NF-001 AC2 debilitado y el requisito deja de estar VERIFIED (banco: VERIFIED)" || bad "E4-Q07 accept: $o"
 
+# ── E4-Q08: un test de navegador de un criterio que afirma una fecha del calendario mientras la web lee el reloj de
+# verdad y nada fija el del navegador (Q-08, E2b) caduca: es error, no aviso, y el criterio sale debilitado. 0 Q-08 en
+# montana10-12 sin parche (E4; club, entregado antes, da 33). Datos: montana12 con el patrón de club en su web.
+copia material-montana12; C8="$T/material-montana12"
+echo "export const hoyDelNavegador = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date());" >> "$C8/src/ui/main.js"
+gitea "$C8"
+o=$(lintq "$C8" | jq -c '[.findings[] | select(.code == "Q-08" and .req == "REQ-F-003" and .ac == 1) | .severity]')
+jq -e 'length >= 1 and all(.[]; . == "error")' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-Q08: el recorrido que afirma «2026-12-05» con la web leyendo new Date() es error Q-08" || bad "E4-Q08 severidad: $o"
+# en el banco REQ-F-003 sale «unshown» (no trae capturas): el hueco cuenta igual, en literal_gaps del criterio
+o=$( (cd "$C8" && node "$SDD" accept --out - 2>/dev/null) | jq -c '[.requirements[] | select(.id == "REQ-F-003") | .criteria[] | select(.n == 1) | .literal_gaps[].code]')
+jq -e 'index("Q-08") != null' <<< "$o" >/dev/null 2>&1 \
+  && ok "E4-Q08: sdd accept cuenta el Q-08 como hueco de REQ-F-003 AC1 (un Must que pasa sale weakened)" || bad "E4-Q08 accept: $o"
+
 exit $fail
