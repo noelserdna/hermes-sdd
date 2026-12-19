@@ -65,12 +65,34 @@ El panel y Desktop pintan la misma pestaña: `plugin/hermes-sdd/ui/sdd.js` es el
 `python3 plugin/hermes-sdd/ui/construir.py` genera `dashboard/dist/index.js` y `desktop/plugin.js` con el adaptador
 de cada uno (no se editan a mano; `tests/ui.sh` falla si no están al día).
 
-La identidad es la del canal `dashboard`: contra el backend local, Hermes verifica que la petición viene de la app
-del mismo usuario (credencial nativa de Desktop) y el plugin decide como el usuario del sistema, que debe figurar en
-`aprobadores.json` con canal `dashboard`. La decisión queda marcada con `modo: desktop`. Contra un backend remoto con
-login, la identidad es la cuenta de esa sesión, como en el panel.
+La identidad es la del canal `dashboard` y siempre se busca en `aprobadores.json`; la decisión anota de dónde salió
+(`modo: desktop` y `fuerza`):
 
-Las capturas de la demo llegan como imágenes dentro de la pestaña. Un vídeo de más de 25 MB se abre en el Finder.
+- Contra el backend local sin login: Hermes verifica que la petición viene de la app del mismo usuario (credencial
+  nativa de Desktop) y el plugin decide como el usuario del sistema.
+- Con login activo (Hermes 1.0), Desktop entra con su credencial nativa sin sesión de panel: si el grant es del mismo
+  uid, decide el usuario del sistema (`fuerza: usuario-de-la-maquina`); si trae una sesión de login reenviada
+  (`auth:v1:[…]`), la cuenta de ese login (`fuerza: login`). Un token de servicio verificado por Hermes cuenta por su
+  `principal` (`modo: token`). Cualquier otra credencial sin identidad reconocible: 403.
+- Contra un backend remoto con login en el navegador, la cuenta de esa sesión, como en el panel.
+
+**Perfil principal.** La pestaña habla con el plugin del perfil que arrancó Hermes. Con otro perfil seleccionado (por
+ejemplo el de un encargado, `sdd-p-<proyecto>`), Hermes 1.0 responde 404 a las rutas del plugin y la pestaña lo
+explica: vuelve al perfil principal. **💬 Hablar con el encargado** abre un chat nuevo en su perfil (`host.newChat`)
+sin cambiar el de la pestaña. La configuración del SDD sale también en **Ajustes → Plugins → SDD**.
+
+Las capturas de la demo llegan como imágenes dentro de la pestaña. Un vídeo de más de 25 MB se pide por trozos de
+8 MB y se reproduce en la pestaña (**🎬 Cargar el vídeo aquí**); abrirlo en el Finder solo sirve si el backend está en
+este Mac.
+
+**Desktop en el Mac contra hermes-win.** El backend (el gateway con la Webapp) corre en hermes-win y Desktop se conecta
+en **Settings → Machines → Remote machine** (ver la guía de Desktop de Hermes, «Connecting to a remote backend»; en una
+red de confianza basta usuario y contraseña con `hermes webapp password`, nunca expuesto a internet). La mitad de
+escritorio del plugin no viaja con el backend: Hermes la copia a `~/.hermes/desktop-plugins/hermes-sdd/` de la máquina
+donde se instaló, y en el Mac aparece como «unavailable (remote backend)». Para tenerla en el Mac, **Plugins → Install
+from Git** con el destino Desktop marcado, o a mano: copia `plugin/hermes-sdd/desktop/plugin.js` del mismo commit que
+corre en hermes-win a `$HERMES_HOME/desktop-plugins/hermes-sdd/plugin.js` del Mac y actívala en **Capabilities →
+Plugins**. Tiene que ser del mismo commit: la pestaña y `plugin_api.py` cambian juntos.
 
 ## Añadir un canal (Slack, email…)
 
