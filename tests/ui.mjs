@@ -74,4 +74,17 @@ ok(html.includes('🧭 Rutas') && html.includes('Con diseño') && html.includes(
 ok(html.includes('Umbral en modo auto') && html.includes('value="0.8"'), 'Configuración: umbral de Jev en modo auto')
 html = pinta(Nuevo, { cfg, alCrear: () => {} })
 ok(html.includes('La decide la puerta (recomendada: Adaptativa)') && html.includes('Con diseño'), 'Nuevo: ruta (la decide la puerta o una fijada)')
+
+// PL-3 (R11): con un perfil secundario seleccionado (un encargado sdd-p-*), Hermes 1.0 rechaza las rutas del plugin antes
+// de llegar a él (web_server.py:440-455: 404 «Plugin not found»). La pestaña tiene que decir por qué y qué hacer, no
+// mandar a activar un plugin que ya está activo.
+const { SinPlugin } = Pagina.partes
+const e404 = Object.assign(new Error('Plugin not found'), { status: 404 })
+html = SinPlugin ? pinta(SinPlugin, { error: e404, perfil: 'sdd-p-recetas' }) : ''
+ok(html.includes('perfil principal') && html.includes('sdd-p-recetas') && !html.includes('plugins enable'),
+  'PL-3: con un perfil secundario, el 404 del plugin explica que hay que volver al perfil principal')
+html = SinPlugin ? pinta(SinPlugin, { error: e404, perfil: '' }) : ''
+ok(html.includes('perfil principal') && html.includes('selector de perfiles'), 'PL-3: también sin saber el perfil (panel web), el 404 lo explica')
+html = SinPlugin ? pinta(SinPlugin, { error: new Error('sin sesión del panel no hay persona autorizada'), perfil: '' }) : ''
+ok(html.includes('sin sesión del panel') && html.includes('plugins enable'), 'PL-3: otros errores siguen con su texto y la ayuda de siempre')
 process.exit(fallos ? 1 : 0)
