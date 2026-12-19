@@ -273,9 +273,9 @@ def _es_gateway() -> bool:
         return True
     if getattr(getattr(sys.modules.get("__main__"), "__spec__", None), "name", "") == "gateway.run":   # python -m gateway.run
         return True
-    try:   # `hermes gateway run` marca así su proceso (hermes_cli/gateway.py run_gateway → begin_process("gateway"))
-        from hermes_cli.observability import shared_metrics_process as smp
-        return smp._STATE.get("kind") == "gateway"
+    try:   # `hermes gateway run` marca así su proceso (begin_process("gateway")); se pregunta por la función pública
+        from hermes_cli.observability import shared_metrics_process as smp   # (PL-9: nada de su _STATE interno)
+        return smp.current_process_kind() == "gateway"
     except Exception:
         return False
 

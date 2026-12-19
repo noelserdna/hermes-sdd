@@ -38,8 +38,12 @@ chk "cron edit --monitor-script" "hermes cron edit --help | grep -q -- --monitor
 if [ -d "$SRC" ]; then
   chk "web_server: request.state.session / native_http_principal / app.state.auth_required (identidad del panel)" \
     "grep -q 'request.state, \"native_http_principal\"' '$SRC/hermes_cli/web_server.py' && grep -q 'auth_required' '$SRC/hermes_cli/web_server.py' && grep -rq 'state.session' '$SRC/hermes_cli/'"
-  chk "observability.shared_metrics_process._STATE (¿corre en el gateway?)" \
-    "grep -q '^_STATE' '$SRC/hermes_cli/observability/shared_metrics_process.py'"
+  chk "observability.shared_metrics_process.current_process_kind (¿corre en el gateway?)" \
+    "grep -q '^def current_process_kind' '$SRC/hermes_cli/observability/shared_metrics_process.py'"
+  chk "hermes_constants.get_hermes_home (dónde está models_dev_cache.json)" \
+    "grep -q '^def get_hermes_home' '$SRC/hermes_constants.py'"
+  chk "grant nativo con subject y token_principal (identidad de Desktop y de un token con login activo)" \
+    "grep -q \"'subject': subject\" '$SRC/gateway/runtime_bootstrap.py' && grep -q 'state.token_principal' '$SRC/hermes_cli/dashboard_auth/token_auth.py'"
   chk "gateway: SIGUSR1 reinicia al quedar libre, y restart.is_gateway_supervisor_process (activar el tema de un encargado)" \
     "grep -q 'SIGUSR1' '$SRC/gateway/run_bootstrap.py' && grep -q '^def is_gateway_supervisor_process' '$SRC/gateway/restart.py'"
 fi

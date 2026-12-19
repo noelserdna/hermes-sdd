@@ -86,10 +86,20 @@ def _version(mid: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", mid.rsplit("-", 1)[-1]))
 
 
+def _hermes_home() -> Path:
+    """El HERMES_HOME de Hermes (hermes_constants.get_hermes_home: respeta HERMES_HOME y el perfil); fuera de Hermes,
+    la variable o ~/.hermes (PL-9)."""
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+
+
 def modelos_openrouter() -> dict:
     """{familia: [ids de OpenRouter, del más nuevo al más viejo]} según la caché de modelos de Hermes."""
     try:
-        texto = (Path.home() / ".hermes" / "models_dev_cache.json").read_text(errors="replace")
+        texto = (_hermes_home() / "models_dev_cache.json").read_text(errors="replace")
     except OSError:
         texto = ""
     fam: dict = {}
