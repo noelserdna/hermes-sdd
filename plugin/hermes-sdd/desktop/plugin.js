@@ -87,13 +87,41 @@ function crearSDD(E) {
       return () => { vivo = false }
     }, [gid, nombre])
     if (!ev) return h('div', { style: S.meta }, nombre)
-    if (!ev.datos)
-      return E.abrirRuta
-        ? h(C.Boton, { tono: 'borde', onClick: () => E.abrirRuta(ev.ruta) }, `🎬 ${nombre} (abrir en el Finder)`)
-        : h('div', { style: S.meta }, `🎬 ${nombre}: ${ev.ruta}`)
+    if (!ev.datos) return h(EvidenciaGrande, { gid, ev })
     return /^video\//.test(ev.mime)
       ? h('video', { src: ev.datos, controls: true, title: nombre, style: S.media })
       : h('a', { href: ev.datos, target: '_blank', rel: 'noreferrer' }, h('img', { src: ev.datos, alt: nombre, title: nombre, style: S.media }))
+  }
+
+  // Más de 25 MB: se pide por trozos y se monta aquí (PL-6). Con Desktop contra hermes-win la ruta es de WSL y el Finder
+  // del Mac no la encuentra; abrirla en el Finder queda como segunda opción para un backend en esta máquina.
+  function EvidenciaGrande({ gid, ev }) {
+    const [url, setUrl] = useState('')
+    const [hecho, setHecho] = useState(0)
+    const a = useAccion()
+    const mb = Math.round((ev.tamano || 0) / (1024 * 1024))
+    const cargar = () => a.ejecutar(async () => {
+      const partes = []
+      let desde = 0
+      while (desde < ev.tamano) {
+        const t = await api.get(`/evidencia64/${gid}/${encodeURIComponent(ev.nombre)}?desde=${desde}`)
+        const bin = atob(t.trozo || '')
+        if (!bin.length) break
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+        partes.push(bytes); desde += bytes.length; setHecho(desde)
+      }
+      setUrl(URL.createObjectURL(new Blob(partes, { type: ev.mime })))
+    })
+    if (url)
+      return /^video\//.test(ev.mime) ? h('video', { src: url, controls: true, title: ev.nombre, style: S.media })
+        : h('a', { href: url, target: '_blank', rel: 'noreferrer' }, `📎 ${ev.nombre}`)
+    return h('div', { style: S.fila },
+      h(C.Boton, { tono: 'borde', disabled: a.ocupado, onClick: cargar },
+        a.ocupado ? `Cargando ${ev.nombre}… ${Math.round(100 * hecho / (ev.tamano || 1))} %` : `🎬 Cargar el vídeo aquí (${mb} MB)`),
+      E.abrirRuta ? h(C.Boton, { tono: 'suave', onClick: () => E.abrirRuta(ev.ruta) }, 'Abrir en el Finder (backend en este Mac)') : null,
+      h('span', { style: S.meta }, ev.ruta),
+      h(Error, { texto: a.error }))
   }
 
   function Puerta({ p, recargar }) {
@@ -499,7 +527,7 @@ function crearSDD(E) {
 
     return h('div', { style: { ...S.pagina, padding: E.relleno || 0 } }, h('div', { style: S.titulo }, '🛡 SDD'), cabecera, cuerpo)
   }
-  Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion, SinPlugin }   // para tests/ui.sh
+  Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion, SinPlugin, Evidencia }   // para tests/ui.sh
   return Pagina
 }
 

@@ -189,22 +189,35 @@ async def evidencia(gid: str, nombre: str, request: Request):
     return FileResponse(_accion(lambda: N.fichero_evidencia(_puerta(gid), nombre)))
 
 
+ENTERA_MAX = 25 * 1024 * 1024   # hasta aquí la evidencia va entera como data URL
+TROZO = 8 * 1024 * 1024         # más grande, por trozos (PL-6): Desktop en el Mac contra hermes-win no ve su disco
+
+
 @router.get("/evidencia64/{gid}/{nombre}")
-async def evidencia64(gid: str, nombre: str, request: Request):
-    """La evidencia como data URL (Hermes Desktop: ctx.rest devuelve JSON). Un vídeo grande no se manda: va la ruta,
-    y la app lo abre en el Finder."""
+async def evidencia64(gid: str, nombre: str, request: Request, desde: int | None = None):
+    """La evidencia como data URL (Hermes Desktop: ctx.rest devuelve JSON). Un vídeo grande no va entero: va su ruta y
+    su tamaño, y la pestaña lo pide por trozos (?desde=<byte>) y lo monta en el navegador. La ruta sola no basta: con
+    Desktop contra el backend de hermes-win es de WSL y en el Mac no existe."""
     _actor(request)
-    return await run_in_threadpool(_evidencia64, gid, nombre)
+    return await run_in_threadpool(_evidencia64, gid, nombre, desde)
 
 
-def _evidencia64(gid: str, nombre: str) -> dict:
+def _evidencia64(gid: str, nombre: str, desde: int | None = None) -> dict:
     import base64, mimetypes
     ruta = _accion(lambda: N.fichero_evidencia(_puerta(gid), nombre))
     mime = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
-    if ruta.stat().st_size > 25 * 1024 * 1024:
-        return {"nombre": nombre, "mime": mime, "ruta": str(ruta), "datos": None}
-    return {"nombre": nombre, "mime": mime, "ruta": str(ruta),
-            "datos": f"data:{mime};base64,{base64.b64encode(ruta.read_bytes()).decode()}"}
+    tamano = ruta.stat().st_size
+    base = {"nombre": nombre, "mime": mime, "ruta": str(ruta), "tamano": tamano}
+    if desde is not None:
+        if desde < 0 or desde > tamano:
+            raise HTTPException(416, "trozo fuera del fichero")
+        with open(ruta, "rb") as f:
+            f.seek(desde)
+            trozo = f.read(TROZO)
+        return {**base, "desde": desde, "trozo": base64.b64encode(trozo).decode()}
+    if tamano > ENTERA_MAX:
+        return {**base, "datos": None, "trozo_max": TROZO}
+    return {**base, "datos": f"data:{mime};base64,{base64.b64encode(ruta.read_bytes()).decode()}"}
 
 
 @router.get("/jev")
