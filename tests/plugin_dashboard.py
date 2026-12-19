@@ -105,6 +105,24 @@ ok(cliente_desktop(local=False).get(f"{B}/puertas").status_code == 403, "Desktop
 e = d.get(f"{B}/evidencia64/g1/a.png").json()
 ok(e["mime"] == "image/png" and e["datos"].startswith("data:image/png;base64,"), "Desktop: la captura llega como data URL")
 ok(d.get(f"{B}/evidencia64/g1/..%2Fsecreto.txt").status_code in (404, 409), "Desktop: tampoco sirve ficheros fuera de las evidencias")
+# PL-6: Desktop en el Mac contra el backend de hermes-win. Un vídeo de más de 25 MB llegaba solo como ruta (de WSL) y la
+# app la buscaba con revealPath en el Mac, donde no existe: la demo no se podía ver. Se sirve por trozos.
+grande = R / "evidencias/FASE-0/demo.mp4"
+with open(grande, "wb") as f:
+    f.write(os.urandom(1024)); f.seek(26 * 1024 * 1024); f.write(os.urandom(1024))
+e = d.get(f"{B}/evidencia64/g1/demo.mp4").json()
+ok(e["datos"] is None and e.get("tamano") == grande.stat().st_size, f"PL-6: un vídeo grande no va entero, pero dice su tamaño ({e.get('tamano')})")
+trozos, desde = [], 0
+import base64
+while desde < grande.stat().st_size and len(trozos) < 20:
+    t = d.get(f"{B}/evidencia64/g1/demo.mp4", params={"desde": desde}).json()
+    if not t.get("trozo"):
+        break
+    trozos.append(base64.b64decode(t["trozo"])); desde += len(trozos[-1])
+ok(b"".join(trozos) == grande.read_bytes() and max(map(len, trozos or [b""])) <= 8 * 1024 * 1024,
+   f"PL-6: Desktop lo puede pedir por trozos de 8 MB como mucho y reconstruirlo ({len(trozos)} trozos)")
+ok(d.get(f"{B}/evidencia64/g1/..%2Fsecreto.txt", params={"desde": 0}).status_code in (404, 409), "PL-6: los trozos tampoco sirven ficheros fuera de las evidencias")
+grande.unlink()
 r = d.post(f"{B}/decidir/g1", json={"verbo": "acepto"}).json()
 ok(json.loads((R / ".sdd/hermes/decisiones/g1.json").read_text())["prueba"]["modo"] == "desktop", "Desktop: la decisión queda marcada como desde Desktop")
 d.post(f"{B}/deshacer/g1")

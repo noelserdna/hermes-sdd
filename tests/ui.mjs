@@ -88,6 +88,23 @@ ok(html.includes('perfil principal') && html.includes('selector de perfiles'), '
 html = SinPlugin ? pinta(SinPlugin, { error: new Error('sin sesión del panel no hay persona autorizada'), perfil: '' }) : ''
 ok(html.includes('sin sesión del panel') && html.includes('plugins enable'), 'PL-3: otros errores siguen con su texto y la ayuda de siempre')
 
+// PL-6: un vídeo grande (datos null) se puede cargar en la pestaña por trozos; no depende de abrir la ruta en el Finder
+// (con Desktop contra hermes-win, la ruta es de WSL y en el Mac no existe)
+{
+  // otra instancia cuyo primer useState(null) (el de la evidencia ya recibida) arranca con `ev`
+  let ev0
+  const P2 = crearSDD({
+    h, useState: v => (v === null && ev0 ? [ev0, () => {}] : React.useState(v)), useEffect: React.useEffect, useCallback: React.useCallback,
+    api: { get: () => new Promise(() => {}), post: () => new Promise(() => {}) },
+    C: { Boton: p => h('button', sinTono(p)), Etiqueta: p => h('span', sinTono(p)), Campo: p => h('input', p) },
+    tema: { borde: 'gray', acento: 'blue', peligro: 'red' }, avisar: () => {}, abrirRuta: () => {}, intervalo: () => () => {}
+  })
+  const { Evidencia } = P2.partes
+  const conEv = ev => { ev0 = ev; return Evidencia ? pinta(Evidencia, { gid: 'g1', nombre: 'demo.mp4' }) : '' }
+  html = conEv({ nombre: 'demo.mp4', mime: 'video/mp4', ruta: '/home/andre/p/evidencias/demo.mp4', datos: null, tamano: 40 * 1024 * 1024 })
+  ok(html.includes('Cargar el vídeo aquí') && html.includes('40 MB'), `PL-6: un vídeo grande ofrece cargarlo aquí por trozos (${html.slice(0, 120)})`)
+}
+
 // PL-7: el adaptador de Desktop (desktop/plugin.js, generado) con un SDK falso. Hermes Desktop 1.0 tiene
 // host.newChat(perfil) y ctx.registerSettingsPage (developer-guide/desktop-plugin-sdk.md:1497 y :1053 de la v1.0.2).
 {
