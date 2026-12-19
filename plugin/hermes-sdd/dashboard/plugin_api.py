@@ -2,14 +2,16 @@
 
 Como Telegram, este canal no firma: registra la decisión normalizada y el gateway la firma al acabar la ventana de
 deshacer. La identidad sale de la sesión del panel: con login (modo con autenticación) es el email o el id de la
-cuenta; en modo local (127.0.0.1, sin login) es el usuario del sistema que arrancó el panel, que debe figurar en
-aprobadores.json como canal "dashboard". Es una identidad más débil que la de Telegram y así queda registrado.
+cuenta; con login y Hermes Desktop (o un token de servicio), la que trae la credencial que Hermes ya verificó, con su
+fuerza anotada; en modo local (127.0.0.1, sin login) es el usuario del sistema que arrancó el panel. Todas deben figurar
+en aprobadores.json como canal "dashboard". Es una identidad más débil que la de Telegram y así queda registrado.
 """
 from __future__ import annotations
 
 import getpass
 import importlib.util
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -39,13 +41,50 @@ CAMPOS = ("id", "tipo", "fase", "tablero", "titulo", "texto", "opciones", "pregu
           "firmar_en", "ver_at", "adopcion", "unica")
 
 
+_SUJETO_LOGIN = "auth:v1:"   # gateway/session_identity.py (Hermes 1.0): auth:v1:["proveedor","emisor","usuario"]
+
+
+def _sujeto_nativo(grant) -> tuple[str, dict] | None:
+    """Identidad del grant nativo de Hermes 1.0 (gateway/runtime_bootstrap.py) con login activo, o None.
+    `uid:<uid>`: la app Desktop del mismo usuario por el socket de control (el núcleo comprobó el uid del par);
+    `auth:v1:[…]`: una sesión de login que un panel del mismo usuario reenvía. Cualquier otra cosa no es persona."""
+    sujeto = grant.get("subject") if isinstance(grant, dict) else None
+    if not isinstance(sujeto, str):
+        return None
+    if hasattr(os, "getuid") and sujeto == f"uid:{os.getuid()}":
+        return getpass.getuser(), {"modo": "desktop", "fuerza": "usuario-de-la-maquina",
+                                   "host": socket.gethostname().split(".")[0]}
+    if sujeto.startswith(_SUJETO_LOGIN):
+        try:
+            proveedor, emisor, usuario = json.loads(sujeto[len(_SUJETO_LOGIN):])
+        except (ValueError, TypeError):
+            return None
+        if isinstance(usuario, str) and usuario:
+            return usuario, {"modo": "desktop", "fuerza": "login", "proveedor": proveedor, "emisor": emisor}
+    return None
+
+
 def _actor(request: Request) -> tuple[str, str, dict]:
-    """(persona, id en el canal, prueba). Sin persona autorizada → 403."""
+    """(persona, id en el canal, prueba). Sin persona autorizada → 403. La identidad, de la más fuerte a la más débil:
+    sesión de login del panel; con login activo, el grant nativo de Desktop o un token de servicio verificado por
+    Hermes (PL-2; la fuerza queda en la prueba); sin login, la credencial nativa o 127.0.0.1 como usuario local.
+    Siempre contra aprobadores.json (canal dashboard)."""
     sesion = getattr(request.state, "session", None)
+    con_login = getattr(request.app.state, "auth_required", None) is True
+    nativo = getattr(request.state, "native_http_principal", None)
+    token = getattr(request.state, "token_principal", None) if getattr(request.state, "token_authenticated", False) else None
     if sesion is not None:
         ident = sesion.email or sesion.user_id
         prueba = {"proveedor": sesion.provider, "cuenta": sesion.user_id}
-    elif getattr(request.state, "native_http_principal", None) and getattr(request.app.state, "auth_required", None) is False:
+    elif con_login and nativo:
+        hallado = _sujeto_nativo(nativo)
+        if not hallado:
+            raise HTTPException(403, "la credencial de Desktop no trae una identidad reconocible")
+        ident, prueba = hallado
+    elif con_login and token is not None and getattr(token, "principal", None):
+        ident = token.principal
+        prueba = {"modo": "token", "fuerza": "servicio", "proveedor": getattr(token, "provider", "")}
+    elif nativo and getattr(request.app.state, "auth_required", None) is False:
         # Hermes Desktop contra su backend local: Hermes ya verificó que es el mismo usuario de esta máquina (credencial
         # nativa de la app), así que la identidad es la del modo local, marcada como desktop
         ident = getpass.getuser()
