@@ -38,7 +38,7 @@ router = APIRouter()
 # encargados.json entero.
 _ALTA = threading.Lock()
 CAMPOS = ("id", "tipo", "fase", "tablero", "titulo", "texto", "opciones", "preguntas", "estado", "creada", "sha",
-          "firmar_en", "ver_at", "adopcion", "unica")
+          "firmar_en", "ver_at", "adopcion", "unica", "tarjeta")
 
 
 _SUJETO_LOGIN = "auth:v1:"   # gateway/session_identity.py (Hermes 1.0): auth:v1:["proveedor","emisor","usuario"]

@@ -517,6 +517,16 @@ function crearSDD(E) {
 
     return h('div', { style: { ...S.pagina, padding: E.relleno || 0 } }, h('div', { style: S.titulo }, '🛡 SDD'), cabecera, cuerpo)
   }
+  // PL-8: distintivo de la tarjeta del kanban de una puerta (Desktop, área kanban.card.badges): texto plano de 24
+  // caracteres como mucho y un tono de la paleta de la app
+  Pagina.insignia = p => {
+    const que = p.tipo === 'fase' && p.fase ? `FASE-${p.fase}` : (p.tipo || 'puerta')
+    if (p.estado === 'abierta')
+      return { label: '👤 Espera a una persona', tone: 'orange', tooltip: `Puerta ${que} de ${p.tablero}: decide en SDD → Decisiones o por Telegram` }
+    if (p.estado === 'decidida')
+      return { label: '✍️ Decidida, a firma', tone: 'yellow', tooltip: `Puerta ${que} de ${p.tablero}: decidida; el notario firma al cerrar la ventana para deshacer` }
+    return null
+  }
   Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion, SinPlugin, Evidencia }   // para tests/ui.sh
   return Pagina
 }

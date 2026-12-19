@@ -527,6 +527,16 @@ function crearSDD(E) {
 
     return h('div', { style: { ...S.pagina, padding: E.relleno || 0 } }, h('div', { style: S.titulo }, '🛡 SDD'), cabecera, cuerpo)
   }
+  // PL-8: distintivo de la tarjeta del kanban de una puerta (Desktop, área kanban.card.badges): texto plano de 24
+  // caracteres como mucho y un tono de la paleta de la app
+  Pagina.insignia = p => {
+    const que = p.tipo === 'fase' && p.fase ? `FASE-${p.fase}` : (p.tipo || 'puerta')
+    if (p.estado === 'abierta')
+      return { label: '👤 Espera a una persona', tone: 'orange', tooltip: `Puerta ${que} de ${p.tablero}: decide en SDD → Decisiones o por Telegram` }
+    if (p.estado === 'decidida')
+      return { label: '✍️ Decidida, a firma', tone: 'yellow', tooltip: `Puerta ${que} de ${p.tablero}: decidida; el notario firma al cerrar la ventana para deshacer` }
+    return null
+  }
   Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion, SinPlugin, Evidencia }   // para tests/ui.sh
   return Pagina
 }
@@ -561,6 +571,16 @@ export default {
       { id: 'open', area: PALETTE_AREA,
         data: { id: 'hermes-sdd.open', label: 'Abrir SDD (puertas, proyectos, nuevo proyecto)', keywords: ['sdd', 'puertas', 'nuevo', 'proyecto', 'jev'], run: () => host.navigate(RUTA) } }
     ])
+    // PL-8: distintivo en las tarjetas de puerta del kanban de Desktop. decorate() es una consulta pura mientras se pinta
+    // el tablero: el mapa tarjeta → distintivo se rehace con /puertas cada 15 s. Área por su nombre: importar
+    // KANBAN_CARD_AREAS rompería la carga en un Desktop que no la tenga.
+    const insignias = new Map()
+    const refrescar = () => ctx.rest('/puertas').then(d => {
+      insignias.clear()
+      for (const p of (d && d.puertas) || []) { const b = p.tarjeta && Pagina.insignia(p); if (b) insignias.set(p.tarjeta, b) }
+    }).catch(() => {})
+    refrescar(); ctx.setInterval(refrescar, 15000)
+    ctx.register({ id: 'insignias', area: 'kanban.card.badges', data: { decorate: tarjeta => insignias.get(tarjeta.id) || null } })
     // PL-7: la configuración también en Ajustes → Plugins (el ?. deja cargar el plugin en un Desktop anterior)
     ctx.registerSettingsPage?.({ id: 'settings', title: 'SDD', icon: 'shield', render: () => h(Pagina, { inicial: 'config' }) })
   }
