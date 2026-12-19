@@ -82,7 +82,8 @@ export default {{
       tema: {{ borde: 'var(--ui-stroke-secondary)', acento: 'var(--ui-accent)', peligro: 'var(--ui-text-primary)' }},
       avisar: m => host.notify({{ kind: 'info', message: m }}),
       abrirRuta: ruta => ctx.os.revealPath(ruta),
-      abrirChat: null,   // Desktop: el chat de otro perfil se abre desde su selector de perfiles
+      // PL-7: Desktop 1.0 abre un borrador de chat en otro perfil; un Desktop anterior, desde su selector de perfiles
+      abrirChat: typeof host.newChat === 'function' ? perfil => host.newChat(perfil) : null,
       perfil: () => {{ try {{ return host.state.profile.get() || '' }} catch (e) {{ return '' }} }},   // PL-3: el perfil seleccionado
       intervalo: (fn, ms) => ctx.setInterval(fn, ms),   // se limpia solo al desactivar o recargar el plugin
       relleno: '16px 20px'
@@ -93,6 +94,8 @@ export default {{
       {{ id: 'open', area: PALETTE_AREA,
         data: {{ id: 'hermes-sdd.open', label: 'Abrir SDD (puertas, proyectos, nuevo proyecto)', keywords: ['sdd', 'puertas', 'nuevo', 'proyecto', 'jev'], run: () => host.navigate(RUTA) }} }}
     ])
+    // PL-7: la configuración también en Ajustes → Plugins (el ?. deja cargar el plugin en un Desktop anterior)
+    ctx.registerSettingsPage?.({{ id: 'settings', title: 'SDD', icon: 'shield', render: () => h(Pagina, {{ inicial: 'config' }}) }})
   }}
 }}
 """

@@ -461,8 +461,8 @@ function crearSDD(E) {
   // ── la página ────────────────────────────────────────────────────────────────────────────────────────────────────
   const SECCIONES = [['decisiones', 'Decisiones'], ['proyectos', 'Proyectos'], ['nuevo', '＋ Nuevo'], ['config', 'Configuración']]
 
-  function Pagina() {
-    const [seccion, setSeccion] = useState('decisiones')
+  function Pagina({ inicial }) {
+    const [seccion, setSeccion] = useState(inicial || 'decisiones')
     const [datos, setDatos] = useState(null)
     const [proys, setProys] = useState(null)
     const [cfg, setCfg] = useState(null)

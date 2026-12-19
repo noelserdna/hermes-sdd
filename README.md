@@ -287,7 +287,7 @@ plan, el código y el historial; discute arquitectura, diseño y UX contigo; y *
 (`<repo>/wiki`, skill llm-wiki de Hermes; un repositorio git propio, fuera del historial del proyecto). En esta fase
 **solo lee, conversa y escribe en su wiki**: no decide puertas, no relanza etapas ni toca el código (un guardia lo
 impide). Se crea con **🧭 Crear encargado** en la pestaña SDD (Proyectos) o con `bash encargado.sh crear <repo>`, y se
-habla con él con **💬 Hablar con el encargado** (el chat del panel con su perfil) o `hermes -p sdd-p-<proyecto> chat`.
+habla con él con **💬 Hablar con el encargado** (el chat del panel con su perfil; en Hermes Desktop, un chat nuevo en su perfil) o `hermes -p sdd-p-<proyecto> chat`.
 Desde Telegram, `/encargado <proyecto>` le abre un tema propio en tu chat con el bot (activa antes los temas del bot
 en @BotFather: Threads Settings → Threaded Mode).
 
