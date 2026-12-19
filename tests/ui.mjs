@@ -87,4 +87,39 @@ html = SinPlugin ? pinta(SinPlugin, { error: e404, perfil: '' }) : ''
 ok(html.includes('perfil principal') && html.includes('selector de perfiles'), 'PL-3: también sin saber el perfil (panel web), el 404 lo explica')
 html = SinPlugin ? pinta(SinPlugin, { error: new Error('sin sesión del panel no hay persona autorizada'), perfil: '' }) : ''
 ok(html.includes('sin sesión del panel') && html.includes('plugins enable'), 'PL-3: otros errores siguen con su texto y la ayuda de siempre')
+
+// PL-7: el adaptador de Desktop (desktop/plugin.js, generado) con un SDK falso. Hermes Desktop 1.0 tiene
+// host.newChat(perfil) y ctx.registerSettingsPage (developer-guide/desktop-plugin-sdk.md:1497 y :1053 de la v1.0.2).
+{
+  const { writeFileSync, mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const botones = [], chats = [], ajustes = [], registrados = []
+  globalThis.__R = React
+  globalThis.__SDK = {
+    Badge: p => h('span', sinTono(p)), Input: p => h('input', p), PALETTE_AREA: 'palette', ROUTES_AREA: 'routes', SIDEBAR_NAV_AREA: 'nav',
+    Button: p => { botones.push(p); return h('button', sinTono(p)) },
+    host: { newChat: perfil => chats.push(perfil), notify: () => {}, navigate: () => {}, state: { profile: { get: () => 'default' } } }
+  }
+  const fuente = readFileSync(new URL('../plugin/hermes-sdd/desktop/plugin.js', import.meta.url), 'utf8')
+    .replace(/^import \{([^}]*)\} from 'react'$/m, (_, n) => `const {${n.replace(/createElement as h/, 'createElement: h')}} = globalThis.__R`)
+    .replace(/^import \{([^}]*)\} from '@hermes\/plugin-sdk'$/m, (_, n) => `const {${n}} = globalThis.__SDK`)
+  const fichero = path.join(mkdtempSync(path.join(tmpdir(), 'sdd-desktop-')), 'plugin.mjs')
+  writeFileSync(fichero, fuente)
+  const plugin = (await import(fichero)).default
+  plugin.register({
+    rest: () => new Promise(() => {}), setInterval: () => () => {}, os: { revealPath: () => {} },
+    registerMany: cs => registrados.push(...cs), register: c => registrados.push(c),
+    registerSettingsPage: p => ajustes.push(p)
+  })
+  const pagina = registrados.find(c => c.area === 'routes').render()
+  const Proy = pagina.type.partes.Proyectos
+  html = pinta(Proy, { cargar: () => {}, irANuevo: () => {}, proys: [{ tablero: 'recetas', repo: '/u/recetas', hitos: [], jev: 'humano', pausado: false, encargado: 'sdd-p-recetas' }] })
+  const hablar = botones.find(b => b.children === '💬 Hablar con el encargado')
+  if (hablar) hablar.onClick()
+  ok(hablar && chats[0] === 'sdd-p-recetas', `PL-7: en Desktop, «Hablar con el encargado» abre un chat nuevo en su perfil (host.newChat: ${JSON.stringify(chats)})`)
+  const pag = ajustes[0]
+  const el = pag && pag.render()
+  ok(pag && pag.title === 'SDD' && el && el.type === pagina.type && el.props.inicial === 'config',
+    'PL-7: Desktop registra la configuración del SDD en Ajustes → Plugins (registerSettingsPage)')
+}
 process.exit(fallos ? 1 : 0)
