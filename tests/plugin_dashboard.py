@@ -109,6 +109,46 @@ r = d.post(f"{B}/decidir/g1", json={"verbo": "acepto"}).json()
 ok(json.loads((R / ".sdd/hermes/decisiones/g1.json").read_text())["prueba"]["modo"] == "desktop", "Desktop: la decisión queda marcada como desde Desktop")
 d.post(f"{B}/deshacer/g1")
 
+# ── PL-2 (R11): con login activo, Hermes 1.0 deja pasar a Desktop con `native_http_principal` (y a un servicio con
+# `token_authenticated`) sin `request.state.session` (dashboard_auth/middleware.py:322-325 de la v1.0.2). El grant es
+# el de gateway/runtime_bootstrap.py: `subject` es «uid:<uid>» (la app del mismo usuario por el socket de control) o
+# «auth:v1:[proveedor, emisor, usuario]» (una sesión de login reenviada). La identidad se saca de ahí, se anota su fuerza
+# y se busca igual en aprobadores.json; sin subject reconocible, sigue sin haber persona.
+apr = json.loads((HOME / "aprobadores.json").read_text())
+(HOME / "aprobadores.json").write_text(json.dumps({**apr, "luis": {"nombre": "Luis", "rol": "Cliente", "canales": {"dashboard": "luis@ejemplo.org"}}}))
+def cliente_estado(**estado):
+    app = FastAPI(); app.state.auth_required = True
+    @app.middleware("http")
+    async def _n(request, call_next):
+        for k, v in estado.items(): setattr(request.state, k, v)
+        return await call_next(request)
+    app.include_router(api.router, prefix=B)
+    return TestClient(app, client=("127.0.0.1", 5000))
+GRANT = {"instance_id": "i1", "profile_id": "/home/x/.hermes", "purpose": "interactive", "scope": "profile",
+         "capabilities": ["chat"], "refuse_restart_wait": False}
+dl = cliente_estado(native_http_principal={**GRANT, "subject": f"uid:{os.getuid()}"})
+r = dl.get(f"{B}/puertas")
+ok(r.status_code == 200 and r.json()["persona"] == "ana", f"PL-2: Desktop con login (grant uid del mismo usuario) decide ({r.status_code})")
+if r.status_code == 200:
+    dl.post(f"{B}/ver/g1"); dl.post(f"{B}/decidir/g1", json={"verbo": "acepto"})
+    pr = json.loads((R / ".sdd/hermes/decisiones/g1.json").read_text())["prueba"]
+    ok(pr.get("modo") == "desktop" and pr.get("fuerza") == "usuario-de-la-maquina", f"PL-2: y la decisión anota la fuerza de la identidad ({pr})")
+    dl.post(f"{B}/deshacer/g1")
+sub = 'auth:v1:' + json.dumps(["oauth", "https://idp.ejemplo.org", "luis@ejemplo.org"], separators=(",", ":"))
+r = cliente_estado(native_http_principal={**GRANT, "subject": sub}).get(f"{B}/puertas")
+ok(r.status_code == 200 and r.json()["persona"] == "luis" and r.json()["identidad"] == "luis@ejemplo.org",
+   f"PL-2: Desktop con una sesión de login reenviada: la persona es la de la cuenta ({r.status_code})")
+ok(cliente_estado(native_http_principal={**GRANT, "subject": "uid:99999"}).get(f"{B}/puertas").status_code == 403,
+   "PL-2: un grant de otro uid no es persona")
+ok(cliente_estado(native_http_principal={**GRANT, "subject": "admin"}).get(f"{B}/puertas").status_code == 403,
+   "PL-2: un subject suelto (sin el formato de login) no es persona")
+tp = NS(principal="luis@ejemplo.org", provider="portal", scopes=())
+r = cliente_estado(token_authenticated=True, token_principal=tp).get(f"{B}/puertas")
+ok(r.status_code == 200 and r.json()["persona"] == "luis", f"PL-2: un token de servicio verificado cuenta si su principal está en aprobadores ({r.status_code})")
+ok(cliente_estado(token_authenticated=True, token_principal=NS(principal="robot", provider="portal", scopes=())).get(f"{B}/puertas").status_code == 403,
+   "PL-2: un token de servicio que no está en aprobadores no decide")
+(HOME / "aprobadores.json").write_text(json.dumps(apr))
+
 # ── Jev desde el panel: cambiar el modo y deshacer una decisión suya ────────────────────────────────────────────────
 r = d.post(f"{B}/jev", json={"tablero": "demo", "modo": "auto"})
 ok(r.status_code == 200 and r.json()["proyectos"]["demo"] == "auto" and r.json()["cambiado_por"] == "ana", "el panel cambia el modo de Jev de un proyecto")
