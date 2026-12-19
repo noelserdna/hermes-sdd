@@ -123,8 +123,10 @@ ok(html.includes('sin sesión del panel') && html.includes('plugins enable'), 'P
   const fichero = path.join(mkdtempSync(path.join(tmpdir(), 'sdd-desktop-')), 'plugin.mjs')
   writeFileSync(fichero, fuente)
   const plugin = (await import(fichero)).default
+  const PUERTAS = { puertas: [{ id: 'g1', estado: 'abierta', tipo: 'fase', fase: '2', tablero: 'recetas', tarjeta: 't_abc' },
+                                { id: 'g2', estado: 'decidida', tipo: 'plan', tablero: 'recetas', tarjeta: 't_def' }] }
   plugin.register({
-    rest: () => new Promise(() => {}), setInterval: () => () => {}, os: { revealPath: () => {} },
+    rest: ruta => (ruta === '/puertas' ? Promise.resolve(PUERTAS) : new Promise(() => {})), setInterval: () => () => {}, os: { revealPath: () => {} },
     registerMany: cs => registrados.push(...cs), register: c => registrados.push(c),
     registerSettingsPage: p => ajustes.push(p)
   })
@@ -134,6 +136,15 @@ ok(html.includes('sin sesión del panel') && html.includes('plugins enable'), 'P
   const hablar = botones.find(b => b.children === '💬 Hablar con el encargado')
   if (hablar) hablar.onClick()
   ok(hablar && chats[0] === 'sdd-p-recetas', `PL-7: en Desktop, «Hablar con el encargado» abre un chat nuevo en su perfil (host.newChat: ${JSON.stringify(chats)})`)
+  // PL-8: distintivos en las tarjetas del kanban de Desktop (área kanban.card.badges de la 1.0,
+  // developer-guide/desktop-plugin-sdk.md:908) para las puertas que esperan a una persona
+  await new Promise(r => setTimeout(r, 20))
+  const insignias = registrados.find(c => c.area === 'kanban.card.badges')
+  const de = id => (insignias ? insignias.data.decorate(Object.freeze({ id, status: 'blocked', tenant: null, assignee: null }), { tenants: [] }) : null)
+  const b1 = de('t_abc'), b2 = de('t_def')
+  ok(b1 && /persona/i.test(b1.label) && b1.label.length <= 24 && b1.tone !== 'neutral' && /FASE-2/.test(b1.tooltip || ''),
+    `PL-8: la tarjeta de una puerta abierta lleva un distintivo de que espera a una persona (${JSON.stringify(b1)})`)
+  ok(b2 && /firma/i.test(b2.label) && de('t_otra') === null, `PL-8: la decidida dice que va a firma; las demás tarjetas, nada (${JSON.stringify(b2)})`)
   const pag = ajustes[0]
   const el = pag && pag.render()
   ok(pag && pag.title === 'SDD' && el && el.type === pagina.type && el.props.inicial === 'config',

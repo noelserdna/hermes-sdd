@@ -33,7 +33,7 @@ puerta = {"id": "g1", "tipo": "fase", "fase": "0", "tablero": "demo", "repo": st
                        {"verbo": "rechazo", "etiqueta": "❌ Rechazar", "texto": True, "paso": 2}],
           "preguntas": [{"n": 1, "id": "Q-a", "opciones": ["A", "B"], "recomendada": "A",
                          "efectos": {"A": {"efecto": "ninguno", "ficheros": []}, "B": {"efecto": "accion", "ficheros": []}}}],
-          "telegram": [{"chat": 111, "msg": 7}]}
+          "telegram": [{"chat": 111, "msg": 7}], "tarjeta": "t_gate1"}
 (HOME / "puertas/g1.json").write_text(json.dumps(puerta))
 
 def cliente(local=True, host="127.0.0.1", sesion=None):
@@ -48,6 +48,7 @@ def cliente(local=True, host="127.0.0.1", sesion=None):
 c = cliente(); B = "/api/plugins/hermes-sdd"
 r = c.get(f"{B}/puertas").json()
 ok(r["persona"] == "ana" and r["puertas"][0]["paso"] == 1, "lista la puerta y quién decide (canal dashboard)")
+ok(r["puertas"][0].get("tarjeta") == "t_gate1", "PL-8: cada puerta dice cuál es su tarjeta del kanban (para el distintivo de Desktop)")
 ok(cliente(host="10.0.0.5").get(f"{B}/puertas").status_code == 403, "en modo local, una petición desde otra máquina no tiene persona")
 ok(cliente(local=False).get(f"{B}/puertas").status_code == 403, "con login activo y sin sesión no hay persona")
 s = NS(email="ana@ejemplo.org", user_id="u1", provider="oauth")
