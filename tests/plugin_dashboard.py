@@ -204,6 +204,18 @@ ok(r.status_code == 409 and not (T / "proys" / "x").exists(), "nuevo: lo que no 
 ok(cliente(host="10.0.0.5").post(f"{B}/nuevo", json={"nombre": "otra", "que": "una app que nadie de aquí pidió, desde fuera"}).status_code == 403,
    "nuevo: nadie de fuera crea proyectos")
 
+# ── PL-9: la caché de modelos de Hermes está en HERMES_HOME (agent/models_dev.py: get_hermes_home()), no siempre en ~/.hermes
+casa, hh = T / "casa", T / "hermes-home"; casa.mkdir(); hh.mkdir()
+(hh / "models_dev_cache.json").write_text(json.dumps({"openrouter": {"models": {"anthropic/claude-opus-9.9": {}}}}))
+viejo = {k: os.environ.get(k) for k in ("HOME", "HERMES_HOME")}
+os.environ.update(HOME=str(casa), HERMES_HOME=str(hh))
+try:
+    ok(api.PR.modelos_openrouter().get("opus") == ["anthropic/claude-opus-9.9"], "PL-9: la caché de modelos se lee de HERMES_HOME")
+finally:
+    for k, v in viejo.items():
+        if v is None: os.environ.pop(k, None)
+        else: os.environ[k] = v
+
 # ── PL-1: el panel corre en el loop del gateway; una ruta lenta no puede parar lo demás (puertas, firma, Jev, avisos) ──
 LENTO = 2
 (T / "bin").mkdir(); (T / "arnes").mkdir()

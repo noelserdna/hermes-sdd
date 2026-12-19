@@ -56,6 +56,24 @@ argv = sys.argv[:]; sys.argv[1:] = ["gateway", "run", "--external-supervisor"]
 ok(m._es_gateway(), "reconoce el proceso del gateway por «gateway run»")
 sys.argv[:] = argv
 ok(not m._es_gateway(), "y no lo confunde con otro proceso")
+# PL-9: Hermes 1.0 marca el proceso con begin_process("gateway") y lo dice por la función pública current_process_kind();
+# _STATE es interno y puede cambiar de forma en cualquier versión. Un módulo falso sin _STATE, como el de una versión que
+# lo renombre, tiene que seguir reconociendo el gateway.
+import types
+falsos = {n: types.ModuleType(n) for n in ("hermes_cli", "hermes_cli.observability", "hermes_cli.observability.shared_metrics_process")}
+falsos["hermes_cli.observability.shared_metrics_process"].current_process_kind = lambda: "gateway"
+falsos["hermes_cli"].observability = falsos["hermes_cli.observability"]
+falsos["hermes_cli.observability"].shared_metrics_process = falsos["hermes_cli.observability.shared_metrics_process"]
+antes = {n: sys.modules.get(n) for n in falsos}
+sys.modules.update(falsos)
+try:
+    ok(m._es_gateway(), "PL-9: reconoce el gateway por current_process_kind() de Hermes, sin tocar su _STATE interno")
+    falsos["hermes_cli.observability.shared_metrics_process"].current_process_kind = lambda: "cli"
+    ok(not m._es_gateway(), "PL-9: y un proceso que Hermes marca como otra cosa no es el gateway")
+finally:
+    for n, v in antes.items():
+        if v is None: sys.modules.pop(n, None)
+        else: sys.modules[n] = v
 
 # 2. en el gateway, sin loop en marcha al registrar y sin Telegram: bucle en su hilo, con el candado
 os.environ["HERMES_SDD_GATEWAY"] = "1"
