@@ -444,6 +444,20 @@ function crearSDD(E) {
           })))))
   }
 
+  // Sin respuesta del plugin. Con un perfil secundario seleccionado (un encargado sdd-p-* u otro), Hermes 1.0 no deja
+  // pasar las rutas del plugin a ese perfil (404 «Plugin not found») y la causa no es que esté desactivado (PL-3)
+  function SinPlugin({ error, perfil }) {
+    const de404 = (error && error.status === 404) || /plugin not found/i.test(mensaje(error))
+    if (de404 || /^sdd-p-/.test(perfil || ''))
+      return h(Tarjeta, { titulo: 'La pestaña SDD solo funciona en el perfil principal' },
+        h('div', { style: S.texto }, (perfil ? `Tienes seleccionado el perfil ${perfil}. ` : 'Parece que tienes seleccionado un perfil secundario (por ejemplo, el encargado de un proyecto, sdd-p-…). ')
+          + 'Hermes no pasa las rutas del plugin hermes-sdd a otro perfil: vuelve al perfil principal en el selector de perfiles para ver las puertas y los proyectos. '
+          + 'Hablar con el encargado no lo necesita: sigue en su chat.'),
+        h(Error, { texto: mensaje(error) }))
+    return h(Tarjeta, { titulo: 'No puedo hablar con el plugin hermes-sdd' }, h(Error, { texto: mensaje(error) }),
+      h('div', { style: S.meta }, 'Comprueba que está activo (hermes plugins enable hermes-sdd) y reinicia el gateway y el panel.'))
+  }
+
   // ── la página ────────────────────────────────────────────────────────────────────────────────────────────────────
   const SECCIONES = [['decisiones', 'Decisiones'], ['proyectos', 'Proyectos'], ['nuevo', '＋ Nuevo'], ['config', 'Configuración']]
 
@@ -454,9 +468,9 @@ function crearSDD(E) {
     const [cfg, setCfg] = useState(null)
     const [error, setError] = useState('')
     const recargar = useCallback(() =>
-      api.get('/puertas').then(d => { setDatos(d); setError('') }).catch(e => setError(mensaje(e))), [])
+      api.get('/puertas').then(d => { setDatos(d); setError('') }).catch(e => setError(e)), [])
     const cargarProys = useCallback(() => api.get('/proyectos').then(d => setProys(d.proyectos || [])).catch(() => setProys([])), [])
-    const cargarCfg = useCallback(() => api.get('/config').then(setCfg).catch(e => setError(mensaje(e))), [])
+    const cargarCfg = useCallback(() => api.get('/config').then(setCfg).catch(e => setError(e)), [])
     useEffect(() => { recargar(); cargarProys(); cargarCfg(); return E.intervalo(recargar, 5000) }, [recargar, cargarProys, cargarCfg])
 
     const abiertas = datos ? datos.puertas.filter(p => p.estado === 'abierta').length : 0
@@ -466,8 +480,7 @@ function crearSDD(E) {
 
     let cuerpo
     if (error && !datos)
-      cuerpo = h(Tarjeta, { titulo: 'No puedo hablar con el plugin hermes-sdd' }, h(Error, { texto: error }),
-        h('div', { style: S.meta }, 'Comprueba que está activo (hermes plugins enable hermes-sdd) y reinicia el gateway y el panel.'))
+      cuerpo = h(SinPlugin, { error, perfil: E.perfil ? E.perfil() : '' })
     else if (seccion === 'decisiones') cuerpo = datos ? h(Decisiones, { datos, recargar }) : h('div', { style: S.meta }, 'Cargando puertas…')
     else if (seccion === 'proyectos') cuerpo = h(Proyectos, { proys, cargar: cargarProys, irANuevo: () => setSeccion('nuevo') })
     else if (!cfg) cuerpo = h('div', { style: S.meta }, 'Cargando configuración…')
@@ -476,6 +489,6 @@ function crearSDD(E) {
 
     return h('div', { style: { ...S.pagina, padding: E.relleno || 0 } }, h('div', { style: S.titulo }, '🛡 SDD'), cabecera, cuerpo)
   }
-  Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion }   // para tests/ui.sh
+  Pagina.partes = { Decisiones, Proyectos, Nuevo, Configuracion, SinPlugin }   // para tests/ui.sh
   return Pagina
 }

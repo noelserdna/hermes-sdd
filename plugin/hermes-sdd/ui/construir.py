@@ -83,6 +83,7 @@ export default {{
       avisar: m => host.notify({{ kind: 'info', message: m }}),
       abrirRuta: ruta => ctx.os.revealPath(ruta),
       abrirChat: null,   // Desktop: el chat de otro perfil se abre desde su selector de perfiles
+      perfil: () => {{ try {{ return host.state.profile.get() || '' }} catch (e) {{ return '' }} }},   // PL-3: el perfil seleccionado
       intervalo: (fn, ms) => ctx.setInterval(fn, ms),   // se limpia solo al desactivar o recargar el plugin
       relleno: '16px 20px'
     }})
