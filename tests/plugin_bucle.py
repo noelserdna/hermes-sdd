@@ -212,5 +212,65 @@ async def reglas():
     ok(llamadas == ["gr3"], f"regla: al modelo solo se le pregunta por los requisitos iniciales ({llamadas})")
     (HOME / "jev.json").unlink()
 asyncio.run(reglas())
+
+
+# 7. EJ-3/PL-10: los hooks del kanban de Hermes 1.0 (on_kanban_worker_exited, on_kanban_worker_stale_claim,
+#    on_kanban_dispatch_tick; disparan en el despachador, que va dentro del gateway) son la señal temprana: un worker que
+#    sale sin outcome se ve en la siguiente vuelta (5 s), sin esperar al sondeo de reintentos y avisos (cada 12 vueltas,
+#    1 min), que se queda como red. El hook solo apunta la señal: no hace trabajo en el hilo del despachador.
+async def hooks_kanban():
+    m = cargar("hsdd_h"); hooks = {}
+    class Ctx:
+        def register_telegram_handler(s, f): pass
+        def register_command(s, *a, **k): pass
+        def register_hook(s, nombre, f, **k): hooks[nombre] = f
+    os.environ["HERMES_SDD_GATEWAY"] = "0"   # sin bucle propio: las vueltas las da la prueba
+    try:
+        m.register(Ctx())
+    finally:
+        os.environ.pop("HERMES_SDD_GATEWAY", None)
+    ok({"on_kanban_worker_exited", "on_kanban_worker_stale_claim", "on_kanban_dispatch_tick"} <= set(hooks),
+       f"EJ-3: register() se suscribe a los hooks del kanban ({sorted(hooks)})")
+    hechos = []
+    async def reintentar(bot): hechos.append("reintentos")
+    async def vigia(bot): hechos.append("vigía")
+    m._reintentar_perdidos, m._vigia = reintentar, vigia
+    await m.bucle._vuelta(1, con_bot=False)
+    ok(hechos == [], f"sin señal, una vuelta que no toca no sondea ({hechos})")
+    f = hooks.get("on_kanban_worker_exited")
+    if f:   # payload de Hermes 1.0.2 (kanban_db_dispatch.py: worker salido sin outcome y reclamado por pid muerto)
+        f(task_id="t_1", profile_name="default", board="tienda", assignee="sdd-estacion", run_id=3, worker_pid=4242,
+          exit_kind="clean_exit", exit_code=0, outcome="crashed", retry_status="blocked")
+    await m.bucle._vuelta(1, con_bot=False)
+    ok("reintentos" in hechos and "vigía" in hechos, f"EJ-3: un worker salido sin outcome se mira en la vuelta siguiente ({hechos})")
+    hechos.clear(); await m.bucle._vuelta(1, con_bot=False)
+    ok(hechos == [], f"la señal se consume: la vuelta siguiente no repite ({hechos})")
+    f = hooks.get("on_kanban_worker_exited")
+    if f:   # una tarjeta que no es de la estación (otro tablero, otro perfil) no es asunto del arnés
+        f(task_id="t_2", profile_name="default", board="otro", assignee="alguien", run_id=1, worker_pid=1,
+          exit_kind="nonzero_exit", exit_code=1, outcome="crashed", retry_status="ready")
+    await m.bucle._vuelta(1, con_bot=False)
+    ok(hechos == [], f"un worker que no es de la estación no dispara nada ({hechos})")
+    f = hooks.get("on_kanban_worker_stale_claim")
+    if f:
+        f(task_id="t_3", profile_name="default", board="tienda", assignee="sdd-estacion", run_id=4, worker_pid=1,
+          heartbeat_stale=True, retry_status="ready")
+    await m.bucle._vuelta(1, con_bot=False)
+    ok("reintentos" in hechos, f"EJ-3: un claim caducado también ({hechos})")
+    hechos.clear()
+    f = hooks.get("on_kanban_dispatch_tick")
+    vacio = NS(spawned=[], reclaimed=0, crashed=[], stale=0, timed_out=[], auto_blocked=[], rate_limited=[])
+    if f:
+        f(board="tienda", profile_name="default", dry_run=False, outcome="idle", result=vacio)
+    await m.bucle._vuelta(1, con_bot=False)
+    ok(hechos == [], f"un tick sin nada caído no dispara nada ({hechos})")
+    if f:
+        f(board="tienda", profile_name="default", dry_run=False, outcome="ok", result=NS(**{**vars(vacio), "timed_out": ["t_4"]}))
+    await m.bucle._vuelta(1, con_bot=False)
+    ok("reintentos" in hechos, f"EJ-3: un tick con una tarjeta caída (timed_out) dispara la mirada ({hechos})")
+    sk = HOME / "senales-kanban.json"
+    ok(sk.exists() and json.loads(sk.read_text()).get("ultima", {}).get("hook") == "on_kanban_dispatch_tick",
+       "la última señal queda en senales-kanban.json (para /doctor y para medir cuánto se adelanta al sondeo)")
+asyncio.run(hooks_kanban())
 shutil.rmtree(T, ignore_errors=True)
 sys.exit(1 if fallos else 0)

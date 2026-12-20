@@ -44,6 +44,8 @@ if [ -d "$SRC" ]; then
     "grep -q '^def get_hermes_home' '$SRC/hermes_constants.py'"
   chk "grant nativo con subject y token_principal (identidad de Desktop y de un token con login activo)" \
     "grep -q \"'subject': subject\" '$SRC/gateway/runtime_bootstrap.py' && grep -q 'state.token_principal' '$SRC/hermes_cli/dashboard_auth/token_auth.py'"
+  chk "hooks del kanban on_kanban_worker_exited, on_kanban_worker_stale_claim y on_kanban_dispatch_tick (señal temprana de reintentos y avisos; sin ellos queda el sondeo)" \
+    "grep -q '\"on_kanban_worker_exited\", \"on_kanban_worker_stale_claim\"' '$SRC/hermes_cli/plugins.py' && grep -q '\"on_kanban_task_updated\", \"on_kanban_dispatch_tick\"' '$SRC/hermes_cli/plugins.py'"
   chk "gateway: SIGUSR1 reinicia al quedar libre, y restart.is_gateway_supervisor_process (activar el tema de un encargado)" \
     "grep -q 'SIGUSR1' '$SRC/gateway/run_bootstrap.py' && grep -q '^def is_gateway_supervisor_process' '$SRC/gateway/restart.py'"
 fi
