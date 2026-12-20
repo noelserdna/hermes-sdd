@@ -22,8 +22,10 @@
 #
 # Si existe .sdd/hermes/feedback/<etapa>[-N].txt (lo deja el notario tras un "cambios"/"rechazo"), se pasa al
 # ejecutor como lo que la persona pidió cambiar.
-# Última línea de stdout: JSON {outcome: done|failed|scheduled|busy, reason, resumen, puerta, run, cost_usd, …}; una
-# aparcada (scheduled) lleva además `until`, la hora ISO8601 a la que vuelve (sin ella, la levanta una persona).
+# Última línea de stdout: JSON {outcome: done|failed|waiting|scheduled|busy, reason, resumen, puerta, run, cost_usd, …};
+# una aparcada (scheduled) lleva además `until`, la hora ISO8601 a la que vuelve (sin ella, la levanta una persona).
+# «waiting» (EJ-6): no falló, espera a una persona en la puerta que lleva (preguntas abiertas); la estación la bloquea
+# con kind=needs_input y en etapas.jsonl no cuenta como fallo.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDD="$ROOT/metodo/scripts/sdd.mjs"; STATE="$ROOT/metodo/scripts/sdd-state.sh"
@@ -679,7 +681,7 @@ case "$ETAPA" in
     if [ "$(abiertas)" -gt 0 ]; then
       touch .sdd/hermes/dudas-diseno
       P=$(puerta preguntas) || falla "no se pudo abrir la puerta de las dudas de diseño"
-      fin "$(jq -nc '{outcome:"failed", reason:"esperando tus respuestas: puerta «Dudas antes del plan»"}')" "Dudas de diseño para la persona" "$P"
+      fin "$(jq -nc '{outcome:"waiting", reason:"esperando tus respuestas: puerta «Dudas antes del plan»"}')" "Dudas de diseño para la persona" "$P"
     fi
     rm -f .sdd/hermes/dudas-diseno
     # Plan → Tareas ya cuelgan de esta tarjeta (lanzar.sh tras_ruta): al acabar bien, siguen solas
@@ -823,7 +825,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
     python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" normalizar-preguntas "$REPO" >/dev/null 2>&1 || true
     node "$SDD" questions render >/dev/null 2>&1 || true   # la vista .md de un questions-*.json escrito a mano
     if grep -qs '^## Q-.*\[OPEN\]' .sdd/questions-*.md && P=$(puerta preguntas); then
-      fin "$(jq -nc '{outcome:"failed", reason:"esperando tus respuestas: puerta «Preguntas del mantenimiento»"}')" "Mantenimiento parado: preguntas para la persona" "$P"
+      fin "$(jq -nc '{outcome:"waiting", reason:"esperando tus respuestas: puerta «Preguntas del mantenimiento»"}')" "Mantenimiento parado: preguntas para la persona" "$P"
     fi
     # El código cambió: la evidencia se vuelve a sacar y la puerta global tiene que seguir cumpliéndose
     claude_etapa acceptance "/sdd-acceptance — $ARNES Code changed by maintenance after the last delivery. Re-run the test suites with their JUnit reports and refresh the evidence so the GLOBAL acceptance ledger is current. Do not sign off."
@@ -885,7 +887,7 @@ Do it without changing behaviour: requirements/ and spec/ stay as they are and e
       python3 "$ROOT/plugin/hermes-sdd/hsdd_textos.py" normalizar-preguntas "$REPO" >/dev/null 2>&1 || true
       node "$SDD" questions render >/dev/null 2>&1 || true   # la vista .md de un questions-*.json escrito a mano
     if grep -qs '^## Q-.*\[OPEN\]' .sdd/questions-*.md && P=$(puerta preguntas "$FASE"); then
-        fin "$(jq -nc --arg f "$FASE" '{outcome:"failed", reason:("esperando tus respuestas: puerta «Preguntas de la FASE-" + $f + "»")}')" \
+        fin "$(jq -nc --arg f "$FASE" '{outcome:"waiting", reason:("esperando tus respuestas: puerta «Preguntas de la FASE-" + $f + "»")}')" \
           "FASE-$FASE parada: preguntas para la persona" "$P"
       fi
       falla "quedan tareas de la FASE-$FASE sin hacer: $(echo "$st" | tail -1)"

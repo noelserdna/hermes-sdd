@@ -50,7 +50,7 @@ async def _avisar_fallos(bot) -> None:
             continue
         for t in tareas if isinstance(tareas, list) else tareas.get("tasks", []):
             if t.get("assignee") == "sdd-estacion" and t.get("status") in ("blocked", "triage") \
-                    and "esperando tus respuestas" not in (t.get("last_failure_error") or ""):
+                    and not PR.espera_persona(t):   # EJ-6: espera a la persona en su puerta, no se ha parado
                 clave = f"{b['slug']}/{t['id']}/{t.get('status')}"
                 if clave not in avisados:
                     nuevos.append(clave)

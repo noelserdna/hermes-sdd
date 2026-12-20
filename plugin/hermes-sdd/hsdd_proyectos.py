@@ -562,6 +562,12 @@ def _resultado(r: Path) -> str:
         return ""
 
 
+def espera_persona(t: dict) -> bool:
+    """EJ-6: tarjeta de la estación bloqueada porque su etapa espera respuestas de una persona (outcome «waiting»,
+    kind=needs_input; antes, capability con el mismo motivo). La lista del kanban no trae block_kind: va por el motivo."""
+    return M.ESPERA in (t.get("last_failure_error") or t.get("latest_summary") or t.get("result") or "")
+
+
 def estado(repo: str, tablero: str | None = None, tarjetas: list | None = None) -> dict:
     """Foto del proyecto sin LLM: qué hace, dónde está parado, qué espera de una persona, fases, coste y lo último que
     pasó (etapas.jsonl, puertas.jsonl). `tarjetas`: las del kanban si ya se tienen (si no, se piden)."""
@@ -578,8 +584,11 @@ def estado(repo: str, tablero: str | None = None, tarjetas: list | None = None) 
     ts = tarjetas
     activa = next((t for t in ts if t.get("status") == "running"), None)
     # una tarjeta parada deja de contar si después se creó otra con el mismo nombre (el paso se relanzó)
-    paradas = [t for t in ts if t.get("assignee") == "sdd-estacion" and t.get("status") in ("blocked", "triage")
-               and not any(o.get("title") == t.get("title") and (o.get("created_at") or 0) > (t.get("created_at") or 0) for o in ts)]
+    bloqueadas = [t for t in ts if t.get("assignee") == "sdd-estacion" and t.get("status") in ("blocked", "triage")
+                  and not any(o.get("title") == t.get("title") and (o.get("created_at") or 0) > (t.get("created_at") or 0) for o in ts)]
+    # EJ-6: la que espera respuestas de una persona (kind=needs_input) no está parada: espera en su puerta
+    paradas = [t for t in bloqueadas if not espera_persona(t)]
+    esperan = [t for t in bloqueadas if espera_persona(t)]
     puertas = [p for p in (N.leer(f) for f in (N.HOME / "puertas").glob("*.json"))
                if p and p.get("tablero") == tablero and p.get("estado") in ("abierta", "decidida")]
     candado = None
@@ -613,6 +622,8 @@ def estado(repo: str, tablero: str | None = None, tarjetas: list | None = None) 
         "trabajando": activa.get("title") if activa else None,
         "candado": candado,
         "paradas": [{"tarjeta": t["id"], "titulo": t.get("title"), "motivo": t.get("last_failure_error") or t.get("result")} for t in paradas],
+        "esperan_persona": [{"tarjeta": t["id"], "titulo": t.get("title"), "motivo": t.get("last_failure_error") or t.get("result")}
+                            for t in esperan],
         "aparcadas": sum(1 for t in ts if t.get("status") == "scheduled"),
         "puertas": [{"id": p.get("id"), "titulo": p.get("titulo"), "tipo": p.get("tipo"), "estado": p.get("estado"),
                      "bloqueada": bool(p.get("bloqueo")), "preguntas": len(p.get("preguntas") or [])} for p in puertas],

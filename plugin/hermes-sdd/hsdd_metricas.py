@@ -6,7 +6,8 @@ entrega se rechazó 2 veces y el cierre llamó 17 veces al ejecutor. Esto cuenta
 - entregas: cada puerta de entrega (`entrega`) o de FASE (`fase`) es un ciclo que acaba al aceptarse (acepto,
   observaciones, eximo); dentro de un ciclo se cuentan los rechazos. Las impugnaciones descartadas aparte.
 - reejecuciones: la misma etapa+FASE que vuelve a aparecer en etapas.jsonl («busy» no cuenta: no llegó a
-  ejecutarse), y las llamadas al ejecutor por etapa (`ejecuciones` de cada línea: el cierre del taller, 17). Las
+  ejecutarse); las fallidas, sin las que solo esperaban a la persona (`esperas_persona`, EJ-6), y las llamadas al
+  ejecutor por etapa (`ejecuciones` de cada línea: el cierre del taller, 17). Las
   llamadas no se restan «de más»: aceptar hace 5 por diseño (aceptación, ronda adversarial…).
 - coste: la suma de `coste_usd` de etapas.jsonl, total y dividido entre los requisitos activos de
   requirements/REQUIREMENTS.md (una media: el coste no se puede atribuir a un requisito concreto).
@@ -30,6 +31,13 @@ from pathlib import Path
 ACEPTA = ("acepto", "observaciones", "eximo", "asumo")
 RECHAZA = ("rechazo", "corrijo")
 JEV = "jev"
+ESPERA = "esperando tus respuestas"   # motivo de las etapas paradas en preguntas a la persona (etapa.sh)
+
+
+def espera_persona(e: dict) -> bool:
+    """EJ-6: la etapa no falló, espera a una persona en su puerta. Desde EJ-6 consta «waiting»; antes, «failed» con
+    el motivo «esperando tus respuestas: puerta …» (los proyectos viejos se siguen leyendo igual)."""
+    return e.get("resultado") == "waiting" or (e.get("resultado") == "failed" and (e.get("motivo") or "").startswith(ESPERA))
 
 
 def _jsonl(f: Path) -> list:
@@ -119,7 +127,8 @@ def calcular(repo) -> dict:
         x["veces"] += g["veces"]; x["ejecuciones"] += g["ejecuciones"]
     reej = {"repeticiones": sum(g["veces"] - 1 for g in grupos.values()),
             "ejecuciones": sum(g["ejecuciones"] for g in grupos.values()),
-            "fallidas": sum(1 for e in etapas if e.get("resultado") == "failed"),
+            "fallidas": sum(1 for e in etapas if e.get("resultado") == "failed" and not espera_persona(e)),
+            "esperas_persona": sum(1 for e in etapas if espera_persona(e)),
             "etapas": len(etapas), "por_etapa": por_etapa}
 
     # ── coste ──

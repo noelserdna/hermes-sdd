@@ -41,6 +41,7 @@ estacion() {  # ejecuta las tarjetas listas de la estación hasta que no quede n
     elif [ "$o" = scheduled ]; then   # kanban_schedule con el reason y el until del JSON, tal cual
       local u; u=$(echo "$out" | jq -r '.until // empty')
       k schedule "$id" "$(echo "$out" | jq -r '.reason // ""')" ${u:+--until "$u"} >> "$LOG" 2>&1
+    elif [ "$o" = waiting ]; then k block "$id" --kind needs_input "$(echo "$out" | jq -r '.reason')" >/dev/null 2>&1   # EJ-6
     else k block "$id" --kind capability "$(echo "$out" | jq -r '.reason // "sin JSON"' 2>/dev/null || echo 'sin JSON')" >/dev/null 2>&1; fi
   done
 }
