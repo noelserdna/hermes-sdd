@@ -2,5 +2,9 @@ name: hermes-sdd
 version: 0.3.2
 description: "Puertas del método SDD en Telegram, en el panel web y en Hermes Desktop, con Jev opcional (consejo, piloto o auto): la persona decide, con ventana para deshacer, y el notario del arnés firma. Avisa de fallos y revisa a diario los proyectos entregados."
 author: "Andres Leon"
-provides_hooks: []
+# EJ-3/PL-10: señal temprana del kanban (bucle.py); Hermes 1.0 exige declararlos («hermes plugins validate»)
+provides_hooks:
+  - on_kanban_worker_exited
+  - on_kanban_worker_stale_claim
+  - on_kanban_dispatch_tick
 requires_hermes: ">=1.0"
