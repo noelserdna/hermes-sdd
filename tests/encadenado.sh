@@ -22,12 +22,18 @@ esac
 [ "\$1" = kanban ] || exit 1
 shift 3   # kanban --board <b>
 case "\$1" in
-  list) cat "\$F" ;;
-  create)
-    shift; titulo=\$1; shift; cuerpo=""
-    while [ \$# -gt 0 ]; do [ "\$1" = --body ] && cuerpo=\$2; shift; done
+  list)   # como el de Hermes 1.0.2: --assignee filtra; LISTA_FALLA: el kanban no responde («database is locked»)
+    echo "\$*" >> "$T/listas"
+    [ -n "\${LISTA_FALLA:-}" ] && { echo "database is locked" >&2; exit 1; }
+    a=""; while [ \$# -gt 0 ]; do [ "\$1" = --assignee ] && a=\$2; shift; done
+    jq --arg a "\$a" '[.[] | select(\$a == "" or .assignee == \$a)]' "\$F" ;;
+  create)   # --idempotency-key: con una viva (no archivada) con esa clave, devuelve esa (kanban_db.create_task)
+    shift; titulo=\$1; shift; cuerpo=""; clave=""; quien=""
+    while [ \$# -gt 0 ]; do case "\$1" in --body) cuerpo=\$2 ;; --idempotency-key) clave=\$2 ;; --assignee) quien=\$2 ;; esac; shift; done
+    ya=\$(jq -r --arg c "\$clave" 'if \$c == "" then empty else [.[] | select(.clave == \$c and .status != "archived")] | last | .id // empty end' "\$F")
+    if [ -n "\$ya" ]; then echo "{\"id\":\"\$ya\"}"; exit 0; fi
     n=\$(( \$(jq length "\$F") + 1 ))
-    jq --arg id "t\$n" --arg t "\$titulo" --arg b "\$cuerpo" '. + [{id:\$id, title:\$t, body:\$b, status:"todo", assignee:"sdd-estacion"}]' "\$F" > "\$F.t" && mv "\$F.t" "\$F"
+    jq --arg id "t\$n" --arg t "\$titulo" --arg b "\$cuerpo" --arg c "\$clave" --arg q "\${quien:-sdd-estacion}" '. + [{id:\$id, title:\$t, body:\$b, status:"todo", assignee:\$q, clave:\$c}]' "\$F" > "\$F.t" && mv "\$F.t" "\$F"
     echo "{\"id\":\"t\$n\"}" ;;
   archive) echo "\$2" >> "$T/archivadas" ;;
   *) exit 0 ;;
@@ -53,6 +59,28 @@ bash "$ROOT/lanzar.sh" reintentar "$R" requisitos >/dev/null
 jq 'map(if .id == "t1" or .id == "t2" then .status = "archived" else . end)' "$T/tarjetas.json" > "$T/x" && mv "$T/x" "$T/tarjetas.json"
 ORIGEN="puerta p1" bash "$ROOT/lanzar.sh" siguiente "$R" p1 conforme >/dev/null
 [ "$(jq length "$T/tarjetas.json")" = 7 ] && ok "si las del origen están archivadas, se crean de nuevo" || bad "archivadas: $(jq length "$T/tarjetas.json")"
+
+# EJ-7: si el kanban no responde a «list» cuando el notario repite el encadenado, la búsqueda por «Origen:» no ve las
+# tarjetas de la primera vez y el tramo se duplica (dos agentes, dos costes). Con --idempotency-key, Hermes 1.0 lo evita
+# al crear. La búsqueda por «Origen:» se queda un ciclo para las tarjetas creadas sin clave.
+echo '{"tipo":"plan"}' > .sdd/hermes/puertas/p3.json
+ORIGEN="puerta p3" bash "$ROOT/lanzar.sh" siguiente "$R" p3 conforme >/dev/null
+n1=$(jq length "$T/tarjetas.json")
+LISTA_FALLA=1 ORIGEN="puerta p3" bash "$ROOT/lanzar.sh" siguiente "$R" p3 conforme >/dev/null 2>&1
+n2=$(jq length "$T/tarjetas.json")
+[ "$n2" = "$n1" ] && ok "EJ-7: repetir el encadenado con el kanban sin responder a «list» no duplica el tramo ($n1 → $n2)" \
+  || bad "EJ-7: con «list» caído se duplica: $n1 → $n2 $(jq -c '[.[-4:][].title]' "$T/tarjetas.json")"
+jq -e '[.[] | select(.body | startswith("Origen: puerta p3"))] | all(.clave | startswith("hermes-sdd|repo|puerta p3|"))' "$T/tarjetas.json" >/dev/null \
+  && ok "EJ-7: las tarjetas con origen llevan su clave de idempotencia (tablero, origen y título)" || bad "EJ-7 clave: $(jq -c '[.[] | select(.body | startswith("Origen: puerta p3")) | .clave]' "$T/tarjetas.json")"
+# las tarjetas viejas, sin clave: las sigue encontrando la búsqueda por «Origen:»
+jq 'map(if (.body | startswith("Origen: puerta p3")) then .clave = "" else . end)' "$T/tarjetas.json" > "$T/x" && mv "$T/x" "$T/tarjetas.json"
+ORIGEN="puerta p3" bash "$ROOT/lanzar.sh" siguiente "$R" p3 conforme >/dev/null
+[ "$(jq length "$T/tarjetas.json")" = "$n1" ] && ok "EJ-7: una tarjeta vieja sin clave la encuentra aún la búsqueda por «Origen:»" || bad "EJ-7 viejas: $(jq length "$T/tarjetas.json")"
+# EJ-7: lanzar.sh pide al kanban solo las tarjetas de la estación (list --assignee) en vez de filtrarlas con jq
+: > "$T/listas"; bash "$ROOT/lanzar.sh" limpiar "$R" >/dev/null 2>&1; ORIGEN="puerta p3" bash "$ROOT/lanzar.sh" siguiente "$R" p3 conforme >/dev/null
+[ -s "$T/listas" ] && ! grep -v -- '--assignee sdd-estacion' "$T/listas" | grep -q . \
+  && ok "EJ-7: cada «list» de lanzar.sh va con --assignee sdd-estacion" || bad "EJ-7 list sin --assignee: $(grep -v -- '--assignee sdd-estacion' "$T/listas" | head -3 | tr '\n' '|')"
+grep -q 'select(.assignee == "sdd-estacion"' "$ROOT/lanzar.sh" && bad "EJ-7: lanzar.sh aún filtra la estación con jq" || ok "EJ-7: lanzar.sh ya no filtra la estación con jq"
 
 # cambio de requisitos: el mismo origen reutiliza su INT (antes: INT-002, INT-003… y un commit por vez)
 ORIGEN="puerta f7" bash "$ROOT/lanzar.sh" cambio "$R" "quiero otra cosa" >/dev/null
@@ -113,6 +141,28 @@ TZ=UTC LC_ALL=C ps -o lstart= -p "$OTRA" | tr -s ' ' | sed 's/^ //; s/ $//' > "$
 HERMES_SDD_ESPERA_PARADA=1 bash "$ROOT/lanzar.sh" reintentar "$R" seguridad --de t3 >/dev/null 2>&1
 kill -0 "$OTRA" 2>/dev/null && ok "pero no toca la de otra etapa" || bad "paró otra etapa"
 kill "$OTRA" 2>/dev/null; rm -rf "$R/.sdd/hermes/lock"
+
+# EJ-7 con el kanban de verdad (Hermes probado, si está): con «list» caído, repetir el encadenado no duplica
+REAL=$(PATH=${PATH#"$T/bin:"} command -v hermes || true)
+if [ -n "$REAL" ] && [ "$("$REAL" --version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "$(bash "$ROOT/lib/comprobar-hermes.sh" --probada | cut -d' ' -f1)" ]; then
+  mkdir -p "$T/real/bin"; export HERMES_KANBAN_HOME="$T/real/kanban"; "$REAL" kanban init >/dev/null 2>&1
+  cat > "$T/real/bin/hermes" <<H
+#!/usr/bin/env bash
+case " \$* " in *" list "*) [ -n "\${LISTA_FALLA:-}" ] && { echo "database is locked" >&2; exit 1; } ;; esac
+exec "$REAL" "\$@"
+H
+  chmod +x "$T/real/bin/hermes"
+  R2="$T/real/proyecto"; mkdir -p "$R2/plan/fases" "$R2/.sdd/hermes/puertas"; touch "$R2/plan/fases/FASE-0-x.md"
+  git -C "$R2" init -q -b main; echo '{"tipo":"plan"}' > "$R2/.sdd/hermes/puertas/p1.json"
+  "$REAL" kanban boards create proyecto --default-workdir "$R2" >/dev/null 2>&1
+  cuenta() { "$REAL" kanban --board proyecto list --json 2>/dev/null | jq length; }
+  PATH="$T/real/bin:${PATH#"$T/bin:"}" ORIGEN="puerta p1" bash "$ROOT/lanzar.sh" siguiente "$R2" p1 conforme >/dev/null 2>&1; n1=$(cuenta)
+  PATH="$T/real/bin:${PATH#"$T/bin:"}" LISTA_FALLA=1 ORIGEN="puerta p1" bash "$ROOT/lanzar.sh" siguiente "$R2" p1 conforme >/dev/null 2>&1; n2=$(cuenta)
+  [ "${n1:-0}" -gt 0 ] && [ "$n2" = "$n1" ] && ok "EJ-7 (Hermes real): con «list» caído, repetir el encadenado no duplica ($n1 → $n2)" || bad "EJ-7 (Hermes real): $n1 → $n2"
+  unset HERMES_KANBAN_HOME
+else
+  echo "SKIP sin el Hermes probado: EJ-7 no se comprueba con el kanban de verdad"
+fi
 
 # el número de entrega queda fijado en el acta (al reanudar no se cuenta otra vez)
 grep -q 'entrega_n // empty' "$ROOT/firmar.sh" && ok "firmar.sh fija el número de la entrega en el acta" || bad "entrega_n"
