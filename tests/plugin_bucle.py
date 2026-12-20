@@ -219,6 +219,8 @@ asyncio.run(reglas())
 #    sale sin outcome se ve en la siguiente vuelta (5 s), sin esperar al sondeo de reintentos y avisos (cada 12 vueltas,
 #    1 min), que se queda como red. El hook solo apunta la señal: no hace trabajo en el hilo del despachador.
 async def hooks_kanban():
+    for f in (HOME / "puertas").glob("*.json"):   # las de las pruebas anteriores: la vuelta no tiene que tocar el kanban
+        f.unlink()
     m = cargar("hsdd_h"); hooks = {}
     class Ctx:
         def register_telegram_handler(s, f): pass

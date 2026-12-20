@@ -87,5 +87,11 @@ def register(ctx):
         P._activar_rutas()   # los temas de encargado que esperaban a que arrancara un gateway
     except Exception:
         log.exception("hermes-sdd: no se pudieron activar los temas pendientes")
+    # EJ-3/PL-10: señal temprana del kanban (bucle.py); sin register_hook (Hermes < 1.0) queda el sondeo
+    for nombre in P.HOOKS_KANBAN if hasattr(ctx, "register_hook") else ():
+        try:
+            ctx.register_hook(nombre, P._hook_kanban(nombre))
+        except Exception:
+            log.warning("hermes-sdd: no se pudo suscribir al hook %s (queda el sondeo)", nombre, exc_info=True)
     for nombre, fn, descripcion, args in P.ORDENES:   # comandos.py
         ctx.register_command(nombre, fn, description=descripcion, **({"args_hint": args} if args else {}))

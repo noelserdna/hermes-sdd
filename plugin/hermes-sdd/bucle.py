@@ -26,7 +26,7 @@ OCUPADO = 75   # firmar.sh: el repo lo tiene una etapa u otra firma (lib/candado
 
 __all__ = ["OCUPADO", "Vivo", "_firmar", "_consultar_jev", "_jev_en_puerta", "_vuelta_puerta", "_vuelta", "_bucle",
            "_es_gateway", "_tomar_candado", "_soltar_candado", "_parar_bucle", "_bucle_en_hilo", "_arrancar_bucle",
-           "_asegurar_bucle"]
+           "_asegurar_bucle", "HOOKS_KANBAN", "_hook_kanban"]
 
 
 @dataclass
@@ -44,6 +44,9 @@ class Vivo:
     # Una sola vuelta a la vez: el bucle sin Telegram (en su hilo) y el del gateway pueden convivir un tick mientras el
     # primero cede el sitio al segundo
     vuelta: threading.Lock = field(default_factory=threading.Lock)
+    # EJ-3/PL-10: un hook del kanban (en el hilo del despachador) avisa de que algo cayó; la vuelta siguiente lo mira
+    senal: threading.Event = field(default_factory=threading.Event)
+    senales: int = 0                              # cuántas señales llevan los hooks desde que se cargó el plugin
 
     # Compatibilidad: antes era un dict (``_RT["app"]``, ``_RT.get("hilo")``) y las pruebas lo siguen usando así
     def __getitem__(self, k: str):
@@ -200,6 +203,49 @@ async def _vuelta_puerta(bot, idx: Path) -> None:
         await asyncio.wait_for(P._sincronizar(bot, p), 60)
 
 
+# ── señal temprana del kanban (EJ-3/PL-10) ─────────────────────────────────────────────────────────────────────────
+# Hermes 1.0 avisa a los plugins desde el despachador (que va dentro del gateway, el mismo proceso que este bucle) cuando
+# un worker sale sin outcome y se reclama por pid muerto (on_kanban_worker_exited), cuando caduca un claim
+# (on_kanban_worker_stale_claim) y tras cada tick (on_kanban_dispatch_tick, con lo que se cayó en él). El hook solo
+# apunta la señal: corre en el hilo del despachador y no debe hacer trabajo; reintentos y avisos los hace la vuelta
+# siguiente del bucle (5 s) en vez de esperar al sondeo (cada 12 vueltas), que se queda como red por si un hook no llega.
+HOOKS_KANBAN = ("on_kanban_worker_exited", "on_kanban_worker_stale_claim", "on_kanban_dispatch_tick")
+_CAIDAS_TICK = ("crashed", "stale", "timed_out", "auto_blocked", "reclaimed")   # campos de DispatchResult
+
+
+def _cuenta(x) -> int:
+    try:
+        return len(x) if isinstance(x, (list, tuple, set, dict)) else int(x or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _hook_kanban(nombre: str):
+    def cb(**kw):
+        try:
+            if nombre == "on_kanban_dispatch_tick":
+                res = kw.get("result")
+                caidas = {c: _cuenta(getattr(res, c, 0)) for c in _CAIDAS_TICK}
+                if kw.get("dry_run") or not any(caidas.values()):
+                    return None
+                dato = {"board": kw.get("board"), **{c: n for c, n in caidas.items() if n}}
+            else:
+                if kw.get("assignee") != "sdd-estacion":   # solo las tarjetas de etapa del arnés
+                    return None
+                dato = {k: kw.get(k) for k in ("board", "task_id", "exit_kind", "outcome", "retry_status") if kw.get(k) is not None}
+            P._RT.senales += 1
+            P._RT.senal.set()
+            try:   # para /doctor y para medir cuánto se adelanta al sondeo
+                _escribir(HOME / "senales-kanban.json", {"n": P._RT.senales, "ultima": {"hook": nombre, "ts": _ahora(), **dato}})
+            except Exception:
+                pass
+            log.info("hermes-sdd: señal del kanban (%s): %s", nombre, dato)
+        except Exception:   # un observador nunca rompe el despachador
+            log.debug("hermes-sdd: hook %s", nombre, exc_info=True)
+        return None
+    return cb
+
+
 async def _vuelta(ciclo: int, con_bot: bool = True) -> None:
     app = P._RT.app if con_bot else None
     bot = app.bot if app is not None else None   # la app puede reconstruirse tras un fallo de conexión: siempre la actual
@@ -211,10 +257,14 @@ async def _vuelta(ciclo: int, con_bot: bool = True) -> None:
         except Exception:
             log.exception("hermes-sdd: error con la puerta %s (sigue con las demás)", idx.stem)
     tareas = []
+    senal = P._RT.senal.is_set()   # EJ-3: un hook del kanban vio algo caído; se mira ya (y se consume)
+    if senal:
+        P._RT.senal.clear()
     if ciclo % 6 == 0 and bot is not None:
         tareas.append(("lecciones", lambda: P._avisar_lecciones(bot), 60))
     if ciclo % 12 == 0:
         tareas.append(("limpiar", P._limpiar_tableros, 300))
+    if ciclo % 12 == 0 or senal:
         tareas.append(("reintentos", lambda: P._reintentar_perdidos(bot), 300))
         # El vigía también sin Telegram: reanuda lo aparcado por la cuota y deja sus avisos para el panel
         tareas.append(("vigía", lambda: P._vigia(bot), 180))
