@@ -100,6 +100,15 @@ J
 rm -f "$T/cartas"; o=$(HERMES_SDD_SIN_KANBAN=1 bash "$ROOT/etapa.sh" "$R" dudas | tail -1); G=$(echo "$o" | jq -r '.puerta // empty')
 [ -n "$G" ] && jq -e '.tipo == "preguntas" and .titulo == "Dudas antes del plan" and ([.opciones[].verbo] == ["respondo"])' ".sdd/hermes/puertas/$G.json" >/dev/null \
   && [ -f .sdd/hermes/dudas-diseno ] && [ ! -s "$T/cartas" ] && ok "dudas abiertas: una sola puerta «Dudas antes del plan», sin plan todavía" || bad "dudas abiertas: $o"
+# EJ-6: esperar a la persona no es fallar: outcome «waiting» (la estación bloquea con kind=needs_input) y así consta
+# en etapas.jsonl (antes «failed»: en material-montana12, 4 de sus 6 «fallidas»)
+echo "$o" | jq -e '.outcome == "waiting"' >/dev/null && [ "$(tail -1 .sdd/hermes/etapas.jsonl | jq -r .resultado)" = waiting ] \
+  && ok "EJ-6: dudas abiertas → outcome waiting, también en etapas.jsonl" || bad "EJ-6 dudas: $o $(tail -1 .sdd/hermes/etapas.jsonl | jq -c '{resultado}')"
+F=$(grep '^ *| `waiting`' "$ROOT/profiles/sdd-estacion/SOUL.md")
+echo "$F" | grep -q 'kanban_block` con `kind="needs_input"`' && echo "$F" | grep -q '`reason` = el campo `reason`' \
+  && ok "EJ-6: el SOUL de la estación bloquea «waiting» con kind=needs_input" || bad "EJ-6 SOUL: $F"
+grep -q 'waiting.*k block "$id" --kind needs_input' "$ROOT/tests/simulador.sh" \
+  && ok "EJ-6: el simulador hace lo mismo que la estación con «waiting»" || bad "EJ-6 simulador sin waiting"
 bash "$ROOT/lanzar.sh" siguiente "$R" "$G" respondo >/dev/null
 [ "$(tr '\n' ';' < "$T/cartas")" = "Plan<-;Tareas<t6;" ] && [ ! -f .sdd/hermes/dudas-diseno ] && ok "al responderlas: Plan → Tareas" || bad "tras dudas: $(tr '\n' ';' < "$T/cartas")"
 # la consolidación de dudas solo fusiona preguntas: si toca un fichero fuera de .sdd/, la etapa para (antes, prosa)

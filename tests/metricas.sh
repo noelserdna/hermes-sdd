@@ -66,4 +66,27 @@ import importlib.util,sys
 s=importlib.util.spec_from_file_location('p','$ROOT/plugin/hermes-sdd/hsdd_proyectos.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print(m.estado('$R','taller',[])['resultado'])")
 grep -q "entregas 1, 2 rechazo(s)" <<< "$o" && ok "estado() lleva el resumen (lo leen /estado, el panel y el encargado)" || bad "estado: $o"
+
+# EJ-6: «falló» no es «espera a la persona». material-montana12 (banco): 6 etapas «failed», y 4 eran preguntas abiertas
+# a la persona («esperando tus respuestas: puerta …»); las fallidas de verdad, 2. Desde EJ-6 etapa.sh las escribe
+# «waiting»: las dos formas cuentan como espera, no como fallo.
+B="$T/m12"; mkdir -p "$B/.sdd/hermes"; git -C "$B" init -q -b main
+cp "$ROOT/tests/fixtures/banco/material-montana12/.sdd/hermes/etapas.jsonl" "$B/.sdd/hermes/"
+J=$(python3 "$M" "$B" --json)
+[ "$(q '.reejecuciones.fallidas,.reejecuciones.esperas_persona' | tr '\n' ' ')" = "2 4 " ] \
+  && ok "EJ-6: montana12 tiene 2 etapas fallidas y 4 esperas a la persona (no 6 fallidas)" || bad "EJ-6 montana12: $(q .reejecuciones)"
+echo '{"etapa":"dudas","resultado":"waiting","motivo":"esperando tus respuestas: puerta «Dudas antes del plan»","ejecuciones":[]}' >> "$B/.sdd/hermes/etapas.jsonl"
+J=$(python3 "$M" "$B" --json)
+[ "$(q '.reejecuciones.fallidas,.reejecuciones.esperas_persona' | tr '\n' ' ')" = "2 5 " ] \
+  && ok "EJ-6: una etapa «waiting» es una espera, no un fallo" || bad "EJ-6 waiting: $(q .reejecuciones)"
+# … y la foto del proyecto (panel, /estado, encargado) no la enseña como «parada»: espera en su puerta
+o=$(python3 -c "
+import importlib.util,json
+s=importlib.util.spec_from_file_location('p','$ROOT/plugin/hermes-sdd/hsdd_proyectos.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+ts=[{'id':'t_1','title':'Implementar FASE-3','assignee':'sdd-estacion','status':'blocked','created_at':1,
+     'last_failure_error':'esperando tus respuestas: puerta «Preguntas de la FASE-3»'},
+    {'id':'t_2','title':'Cierre FASE-2','assignee':'sdd-estacion','status':'blocked','created_at':2,
+     'last_failure_error':'la FASE-2 no cumple las reglas duras'}]
+e=m.estado('$B','m12',ts); print(json.dumps({'p':[t['tarjeta'] for t in e['paradas']],'w':[t['tarjeta'] for t in e.get('esperan_persona',[])]}))")
+[ "$o" = '{"p": ["t_2"], "w": ["t_1"]}' ] && ok "EJ-6: en la foto, la tarjeta que espera respuestas va en esperan_persona, no en paradas" || bad "EJ-6 foto: $o"
 exit $fail
