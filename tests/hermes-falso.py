@@ -78,7 +78,9 @@ elif a[:2] == ["approvals", "test"]:   # como el 1.0.2: approvals.deny del perfi
 elif a[:3] == ["kanban", "boards", "list"]:
     print(json.dumps(kb["boards"]))
 elif a[:1] == ["kanban"] and "list" in a:   # como el real: «list» no trae las madres
-    print(json.dumps([{k: v for k, v in t.items() if k != "parents"} for t in kb["tareas"].get(a[2], [])]))
+    quien = a[a.index("--assignee") + 1] if "--assignee" in a else None   # --assignee filtra, como el real
+    print(json.dumps([{k: v for k, v in t.items() if k != "parents"} for t in kb["tareas"].get(a[2], [])
+                      if quien is None or t.get("assignee") == quien]))
 elif a[:1] == ["kanban"] and "show" in a:   # «show» sí: {"task": …, "parents": [ids]}
     t = next((t for t in kb["tareas"].get(a[2], []) if t["id"] == a[a.index("show") + 1]), None)
     if t is None:

@@ -15,6 +15,7 @@ cat > "$T/bin/hermes" <<H
 #!/usr/bin/env bash
 case "\$*" in
   *" list --json") cat "$T/cartas.json" ;;
+  *" list --assignee sdd-estacion --json") jq '[.[] | select(.assignee == "sdd-estacion")]' "$T/cartas.json" ;;   # como Hermes 1.0
   *" comment "*) echo "\$5|\$6" >> "$T/comentarios" ;;
   *" archive "*) echo "\$5" >> "$T/archivadas" ;;
   *) exit 1 ;;

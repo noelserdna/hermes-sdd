@@ -18,6 +18,7 @@ cat > "$T/bin/hermes" <<H
 case "\$*" in
   "kanban boards list --json") echo '[{"slug":"material-montana12"}]' ;;
   *" list --json") cat "$T/cartas.json" ;;
+  *" list --assignee sdd-estacion --json") jq '[.[] | select(.assignee == "sdd-estacion")]' "$T/cartas.json" ;;   # como Hermes 1.0
   *" create "*) echo "\$*" >> "$T/creadas"; echo '{"id":"t_nueva"}' ;;
   *" archive "*) echo "\$5" >> "$T/archivadas" ;;
 esac
