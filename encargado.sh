@@ -163,14 +163,14 @@ marcar_pendiente() {
 # launchd: lo dice el latido del plugin): lanzado a mano, la señal lo apagaría. Con etapas en marcha también: Hermes
 # 1.0.2 espera a que acaben (hermes-win, 12-dic: SIGUSR1 con una etapa de 150 s viva; la etapa terminó, su tarjeta se
 # cerró con su resultado y después «Restart wait complete after 141.6s»).
-reiniciar_si_se_puede() {
-  local pid
+reiniciar_si_se_puede() {  # [para qué]: lo que hace el reinicio, para el mensaje (por defecto, activar el tema)
+  local pid para=${1:-"el encargado atiende el tema"}
   pid=$(pid_gateway)
   if [ -n "$pid" ] && jq -e --argjson p "$pid" '.pid == $p and .supervisado == true' "$HOME_SDD/latido.json" >/dev/null 2>&1 &&
      kill -USR1 "$pid" 2>/dev/null; then
-    echo "  El gateway se reinicia solo en cuanto quede libre, y entonces el encargado atiende el tema"
+    echo "  El gateway se reinicia solo en cuanto quede libre, y entonces $para"
   else
-    echo "  El tema se activa cuando se reinicie el gateway: hermes gateway restart"
+    echo "  Hace falta reiniciar el gateway para que $para: hermes gateway restart"
   fi
 }
 
@@ -351,7 +351,8 @@ case "$CMD" in
     RUTAS=$(hermes config get gateway.profile_routes --json 2>/dev/null || echo '[]')
     if jq -e --arg n "encargado-$BOARD" 'any(.[]; .name == $n)' <<< "$RUTAS" >/dev/null 2>&1; then
       hermes config set gateway.profile_routes "$(jq -c --arg n "encargado-$BOARD" '[.[] | select(.name != $n)]' <<< "$RUTAS")" >/dev/null
-      echo "(quitada la ruta de su tema de Telegram: reinicia el gateway)"
+      echo "(quitada la ruta de su tema de Telegram)"
+      reiniciar_si_se_puede "olvida la ruta de su tema"
     fi
     hermes profile delete -y "$P" >/dev/null 2>&1 || true
     rm -f "$PENDIENTE"; registrar ""
