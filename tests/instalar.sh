@@ -71,6 +71,16 @@ blindado() {  # blindado <perfil>: vacío si lo está; si no, lo que falla
 for p in sdd-estacion sdd-ejecutor; do v=$(blindado $p); [ -z "$v" ] && ok "$p nace blindado: sin plugins de más ni instalaciones por su cuenta" || bad "$p recién creado: $(tr '\n' ';' <<< "$v")"; done
 v=$(hermes -p sdd-estacion tools list | awk '$2 == "enabled" {print $3}' | tr '\n' ' ')
 [ "$v" = "terminal " ] && ok "la estación solo tiene la terminal (el kanban lo pone Hermes en cada tarjeta)" || bad "herramientas de la estación: $v"
+# H8-toolsets: alguien enciende después un toolset de Hermes (web, navegador…) en un perfil ya creado: instalar.sh solo los
+# apagaba al crearlo, y comprobar-hermes avisaba sin corregir
+hermes -p sdd-estacion tools enable web browser >/dev/null; hermes -p sdd-ejecutor tools enable web code_execution >/dev/null
+bash "$ROOT/instalar.sh" >/dev/null 2>&1
+v=$(hermes -p sdd-estacion tools list | awk '$2 == "enabled" {print $3}' | tr '\n' ' ')
+[ "$v" = "terminal " ] && ok "un toolset encendido a mano en la estación: reinstalar lo vuelve a quitar" || bad "estación con toolsets de más tras reinstalar: $v"
+v=$(hermes -p sdd-ejecutor tools list | awk '$2 == "enabled" {print $3}' | tr '\n' ' ')
+[ "$v" = "terminal file skills todo " ] && ok "y en el ejecutor (se queda con terminal, ficheros, skills y todo)" || bad "ejecutor con toolsets de más tras reinstalar: $v"
+: > "$T/log"; o=$(bash "$ROOT/instalar.sh" 2>&1)
+echo "$o" | grep -q "Ajustes cambiados: 0" && ok "y repetir no escribe nada" || bad "repetir tras quitar toolsets: $(grep 'config set' "$T/log")"
 # un «hermes update» lo vuelve a meter en un perfil que ya existe
 for p in sdd-estacion sdd-ejecutor; do
   jq --arg p "$p" '.perfiles[$p].plugins = {enabled: ["google", "hermes-mobile-app-connector", "qqbot", "weixin"], disabled: []} | .perfiles[$p].agent.disabled_toolsets = []

@@ -63,12 +63,20 @@ elif a[:2] == ["plugins", "disable"]:
         print(f"No plugin named '{a[2]}'."); sys.exit(1)
     pl["enabled"] = [x for x in pl.get("enabled", []) if x != a[2]]
     pl["disabled"] = sorted(set(pl.get("disabled", [])) | {a[2]}); guardar()
+elif a[:2] in (["tools", "enable"], ["tools", "disable"]):   # como el real: cambia platform_toolsets.cli del perfil
+    t = nodo().setdefault("_tools", {})
+    for x in a[2:]:
+        t[x] = a[1] == "enable"
+    guardar()
 elif a[:2] == ["tools", "list"] and REALES:
-    fuera = (nodo().get("agent") or {}).get("disabled_toolsets") or []
+    fuera = (nodo().get("agent") or {}).get("disabled_toolsets") or []   # Hermes los resta al final
+    puestos = nodo().get("_tools") or {}
     for l in real(perfil)["tools_list"]:
         w = l.split()
         if w[2:3] == ["mobile_device"] and "hermes-mobile-app-connector" not in (nodo().get("plugins") or {}).get("enabled", []):
             continue   # el toolset lo pone el plugin: sin él, no sale
+        if w[2:3] and w[2] in puestos:
+            l = l.replace("✗ disabled", "✓ enabled") if puestos[w[2]] else l.replace("✓ enabled", "✗ disabled")
         print(l.replace("✓ enabled", "✗ disabled") if w[2:3] and w[2] in fuera else l)
 elif a[:2] == ["approvals", "test"]:   # como el 1.0.2: approvals.deny del perfil contra la orden entera y contra cada segmento
     orden = " ".join(a[a.index("--") + 1:]); deny = (nodo().get("approvals") or {}).get("deny") or []
