@@ -11,6 +11,14 @@ PLUGIN_ENCARGADO="hermes-sdd-encargado"   # solo en los sdd-p-*: la foto del pro
 # Los toolsets que ponen los plugins: fuera aunque un plugin vuelva a activarse (Hermes los resta al final). Nunca
 # «kanban»: en la estación dejaría al worker sin kanban_complete ni kanban_block.
 TOOLSETS_PLUGIN="mobile_device a2a"
+# Los toolsets de Hermes (1.0.2) que cada perfil de trabajo no usa. Van en agent.disabled_toolsets en CADA instalación, no
+# solo al crear el perfil con «tools disable»: si alguien enciende uno después (o un update cambia lo de fábrica), Hermes
+# lo sigue restando (toolsets.py: platform_toolsets menos agent.disabled_toolsets). Uno nuevo de una versión futura no
+# está aquí: lo avisa comprobar-hermes. «kanban» tampoco en el ejecutor (la regla de arriba): se lo apaga al crearlo
+QUITAR_ESTACION="web browser file code_execution vision video image_gen video_gen x_search tts stt skills todo memory
+  context_engine session_search connections clarify delegation cronjob computer_use"
+QUITAR_EJECUTOR="web browser code_execution vision video image_gen video_gen x_search tts stt memory context_engine
+  session_search connections clarify delegation cronjob computer_use"
 
 plugins_de_mas() {  # plugins_de_mas <perfil>: los activos que no están en la lista, uno por línea
   local activos lista=$PLUGINS_PERFIL; case "$1" in sdd-p-*) lista="$lista $PLUGIN_ENCARGADO" ;; esac

@@ -189,7 +189,7 @@ if $NUEVO_P; then   # herramientas: al crearlo (desactivarlas otra vez reescribe
   hermes -p "$P" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search file skills >/dev/null 2>&1 || true
 fi
-blindar "$P" todo   # la estación: la terminal y el kanban de su tarjeta, nada más
+blindar "$P" $QUITAR_ESTACION   # la estación: la terminal y el kanban de su tarjeta, nada más
 poner "$P" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$P" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$P" auxiliary.background_review.enabled false; poner "$P" curator.enabled false; poner "$P" memory.memory_enabled false
 DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
@@ -207,7 +207,7 @@ if $NUEVO_E; then
   hermes -p "$E" tools disable web browser vision image_gen tts computer_use cronjob delegation memory \
     code_execution connections clarify session_search kanban >/dev/null 2>&1 || true
 fi
-blindar "$E"
+blindar "$E" $QUITAR_EJECUTOR   # el ejecutor: terminal, ficheros, skills y todo
 poner "$E" timeouts.tools.sequential_call "$PLAZO_HERRAMIENTA_S"; poner "$E" timeouts.tools.concurrent_batch "$PLAZO_HERRAMIENTA_S"
 poner "$E" auxiliary.background_review.enabled false; poner "$E" curator.enabled false; poner "$E" memory.memory_enabled false
 # Presupuesto de tiempo del agente (EJ-4): Hermes le avisa al 80 % de que cierre y no deja que una llamada colgada se
