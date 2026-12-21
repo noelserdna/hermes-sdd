@@ -20,8 +20,20 @@ e() { FALSO="$T" PATH="$T/bin:$PATH" HOME="$T/h" HERMES_SDD_HOME="$T/sdd" bash "
 B=$(basename "$T/repo")
 echo '"12345"' > "$T/home"
 [ "$(e destino)" = "local" ] && ok "sin tema enlazado: local, aunque haya chat principal (sin ruta no hay bot)" || bad "sin tema: $(e destino)"
+# CA-6: con «vigia_inbox» en sdd.json, lo que no tiene tema va a la bandeja (Inbox de Desktop y la web de Hermes 1.0), no
+# a «local», donde nadie lo ve. Apagado por defecto hasta la prueba de humo de día
+mkdir -p "$T/sdd"; echo '{"vigia_inbox": true}' > "$T/sdd/sdd.json"
+[ "$(e destino)" = "inbox" ] && ok "vigia_inbox, sin tema: a la bandeja de Hermes" || bad "vigia_inbox sin tema: $(e destino) (el aviso se pierde)"
+echo '{"vigia_inbox": false}' > "$T/sdd/sdd.json"
+[ "$(e destino)" = "local" ] && ok "sin vigia_inbox (por defecto): local, como antes" || bad "vigia_inbox apagado: $(e destino)"
+rm -f "$T/sdd/sdd.json"
 jq -n --arg n "encargado-$B" '[{name:$n, chat_id:"12345", thread_id:"77"}]' > "$T/rutas"
 [ "$(e destino)" = "telegram:12345:77" ] && ok "con tema enlazado: a ese tema" || bad "con tema: $(e destino)"
+echo '{"vigia_inbox": true}' > "$T/sdd/sdd.json"
+[ "$(e destino)" = "telegram:12345:77" ] && ok "vigia_inbox con tema enlazado: al tema" || bad "vigia_inbox con tema: $(e destino)"
+mkdir -p "$T/sdd/rutas-pendientes"; touch "$T/sdd/rutas-pendientes/$(e perfil)"
+[ "$(e destino)" = "inbox" ] && ok "vigia_inbox con el tema aún sin cargar en el gateway: a la bandeja" || bad "vigia_inbox, ruta pendiente: $(e destino)"
+rm -rf "$T/sdd/sdd.json" "$T/sdd/rutas-pendientes"
 # el tema lo crea el bot de Hermes (createForumTopic en el chat principal) y le da la bienvenida
 cat > "$T/api.mjs" <<'JS'
 import http from "node:http"; import fs from "node:fs";
