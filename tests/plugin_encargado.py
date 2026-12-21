@@ -62,6 +62,29 @@ ok("quede libre" in t and len(senales) == 1, f"/encargado con el tema aún sin a
 t = asyncio.run(repetir(False))
 ok("escríbele allí" in t and not senales, "/encargado con el tema ya activo: escríbele allí, sin reiniciar nada")
 
+# H8-espera: crear el encargado tarda (en hermes-win, ~39 llamadas a la CLI de Hermes de 3,5-8,6 s cada una: 2 min 20 s
+# medidos el 12-dic) y /encargado no decía nada entretanto. Ahora avisa antes de empezar
+async def nuevo():
+    pasos = []
+    class B(Bot):
+        async def send_message(s, chat_id, text, **k): pasos.append(("mensaje", text))
+    async def proyectos(): return {"tienda": "/repos/tienda"}
+    async def cli(*a, timeout=60):
+        pasos.append(("cli", " ".join(a[-3:])))
+        return "[]"
+    async def tema(*a, **k): return "tema"
+    m._RT["app"] = NS(bot=B()); m._proyectos, real, m._cli, m._tema_encargado = proyectos, m._cli, cli, tema
+    m._autorizado_en_sesion = lambda: ("ana", "111")
+    (HOME / "encargados.json").write_text("{}")
+    try:
+        await m._cmd_encargado("tienda")
+    finally:
+        m._cli = real
+    return pasos
+p = asyncio.run(nuevo())
+i = next((n for n, x in enumerate(p) if x[0] == "cli" and "crear" in x[1]), -1)
+ok(i > 0 and any(x[0] == "mensaje" and "tienda" in x[1] for x in p[:i]), f"/encargado de un proyecto sin encargado avisa antes de prepararlo, que tarda ({p})")
+
 # el arranque: register() activa las rutas que esperaban a otro proceso
 class Ctx:
     def __getattr__(s, n): return lambda *a, **k: None
