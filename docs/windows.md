@@ -98,7 +98,8 @@ Lo mismo, paso a paso, por si prefieres ver cada comando.
 - **Abrir Ubuntu:** menú Inicio → «Ubuntu», o escribe `wsl` en cualquier terminal.
 - **Tus proyectos**, siempre en Ubuntu, por ejemplo `~/proyectos/mi-app`. Desde el Explorador de Windows los ves en
   `\\wsl$\Ubuntu\home\<tu-usuario>`. VS Code los abre con la extensión *WSL* (`code .` desde Ubuntu).
-- **Panel web:** `hermes dashboard` en Ubuntu, y en el navegador de Windows abre la dirección que muestre
+- **Panel web:** Hermes Desktop conectado a esta máquina, o la Webapp (`hermes webapp`) en el navegador. El panel
+  clásico (`hermes dashboard`, obsoleto en Hermes 1.0) aún funciona: ejecútalo en Ubuntu y en el navegador de Windows abre la dirección que muestre
   (`http://localhost:…`). Si no carga, añade `networkingMode=mirrored` en la sección `[wsl2]` de
   `%UserProfile%\.wslconfig` (Windows 11) y ejecuta `wsl --shutdown`.
 - **Playwright** (capturas y vídeos de las demos) necesita su navegador y unas librerías del sistema. Dentro de cada

@@ -94,7 +94,7 @@ El recorrido de un proyecto (🚪 = puerta, donde decides tú):
 git clone https://github.com/noelserdna/hermes-sdd && cd hermes-sdd
 hermes config set kanban.auto_decompose false   # el instalador lo comprueba
 bash instalar.sh                                 # perfiles de Hermes, plugin de Telegram y del panel, aprobadores.json
-hermes gateway restart                           # carga el plugin
+hermes gateway restart                           # carga el plugin (con trabajo en marcha la 1.0 se niega: ver §8)
 bash tests/todo.sh                               # todas las pruebas, sin IA (~2 min): todo debe salir "ok"
 ```
 
@@ -205,12 +205,13 @@ que añadas) se editan en **Configuración** o en `~/.hermes/hermes-sdd/sdd.json
 
 ## 5. Decidir: las puertas
 
-Cada puerta te llega por **Telegram** y aparece también en la pestaña **SDD → Decisiones** del **panel web**
-(`hermes dashboard`) y de **Hermes Desktop**. Puedes decidir en cualquiera: al decidir en uno, los otros se
-actualizan.
+Cada puerta te llega por **Telegram** y aparece también en la pestaña **SDD → Decisiones** de **Hermes Desktop** (o
+de la **Webapp**, el mismo espacio en el navegador: `hermes webapp`) y del panel clásico (`hermes dashboard`, obsoleto
+en Hermes 1.0 pero aún funciona). Puedes decidir en cualquiera: al decidir en uno, los otros se actualizan.
 
 **Hermes Desktop:** la pestaña viene con el plugin, pero la primera vez está apagada. En la app, ve a
-**Capabilities → Plugins**, pulsa **Rescan** y activa «SDD». Aparece en la barra lateral y en ⌘K («Abrir SDD»).
+**Hermes Market → Plugins** (en el diseño clásico, **Capabilities → Plugins**), pulsa **Rescan** y activa «SDD».
+Aparece en la barra lateral y en ⌘K («Abrir SDD»).
 
 La pestaña **SDD** tiene cuatro secciones:
 
@@ -385,8 +386,9 @@ en un contenedor o una firma con llave física lo *impiden*.
 |---|---|
 | `instalar.sh` dice «faltan: …» | Instala lo que indica (`brew install …` en macOS, `sudo apt install …` en Ubuntu) y repite. |
 | No llega nada a Telegram | `hermes gateway restart`. Comprueba que tu id de Telegram está en `~/.hermes/hermes-sdd/aprobadores.json`. |
-| La pestaña «SDD» no sale en el panel | Reinicia `hermes dashboard` después de instalar. |
-| La pestaña no sale en Hermes Desktop | **Capabilities → Plugins → Rescan** y activa «SDD» (viene apagada). |
+| `hermes gateway restart` dice «Refusing to restart…» | Hermes 1.0 no reinicia sin terminal con trabajo en marcha. `kill -USR1 $(jq .pid ~/.hermes/gateway.pid)` le pide que se reinicie en cuanto quede libre (espera a las etapas en curso). |
+| La pestaña «SDD» no sale en el panel clásico | Reinicia `hermes dashboard` después de instalar (está obsoleto en Hermes 1.0: mejor Desktop o `hermes webapp`). |
+| La pestaña no sale en Hermes Desktop | **Hermes Market → Plugins** (o **Capabilities → Plugins**) → **Rescan** y activa «SDD» (viene apagada). |
 | `AVISO: kanban.auto_decompose está activo` | `hermes config set kanban.auto_decompose false` |
 | Las etapas tardan en arrancar (hasta un minuto entre tarjeta y tarjeta) | `hermes config set kanban.dispatch_interval_seconds 10` y `hermes gateway restart` (el instalador lo avisa) |
 | Quieres varias etapas (o tareas de otros tableros) a la vez | El instalador pone `kanban.max_in_progress = 1` si no tiene valor: es un tope **global** de Hermes (también frena tableros que no son del arnés; Hermes no tiene uno por tablero ni por perfil para toda la máquina). Para subirlo: `hermes config set kanban.max_in_progress 4` y `hermes gateway restart`; el instalador respeta un valor puesto a mano. `hermes config unset kanban.max_in_progress` lo quita (Hermes vuelve a su tope por memoria, ninguno en macOS), pero el siguiente `instalar.sh` lo volvería a poner a 1: para no tener tope de verdad, pon un número alto. Con más de 1, las etapas de proyectos distintos corren a la vez (en un mismo proyecto nunca: candado del repo). |

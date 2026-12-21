@@ -47,8 +47,9 @@ Si una puerta se decide o se deshace en un canal, los demás se ponen al día so
 
 ### Panel web (pestaña «SDD»)
 
-`bash instalar.sh` copia el plugin con su parte de panel; reinicia `hermes dashboard` para montar sus rutas
-(`/api/plugins/hermes-sdd/…`). La pestaña enseña las puertas abiertas con su demo (capturas y vídeo), el formulario de
+`bash instalar.sh` copia el plugin con su parte de panel; reinicia el panel (`hermes dashboard`, **obsoleto** en Hermes 1.0)
+para montar sus rutas (`/api/plugins/hermes-sdd/…`). Sigue funcionando y lo avisa al arrancar; lo sustituyen Hermes Desktop y la Webapp del gateway (`hermes webapp`, el espacio de Desktop en el
+navegador; ver abajo). La pestaña enseña las puertas abiertas con su demo (capturas y vídeo), el formulario de
 preguntas y los botones, la lista de proyectos con sus hitos y las últimas firmas. El instalador añade a
 `aprobadores.json` el canal `dashboard` para el usuario local.
 
@@ -59,7 +60,9 @@ en esta máquina», y el plugin rechaza (403) cualquier petición que no venga d
 
 La misma pestaña, escrita con el SDK de la app (`plugin/hermes-sdd/desktop/plugin.js`), sobre el mismo backend que el
 panel. Hermes copia esa parte a `~/.hermes/desktop-plugins/hermes-sdd/` y la deja **apagada**: se activa en
-**Capabilities → Plugins** (pulsa **Rescan** si no aparece). Sale en la barra lateral y en ⌘K.
+**Hermes Market → Plugins** (en el diseño clásico, **Capabilities → Plugins**; pulsa **Rescan** si no aparece). Sale
+en la barra lateral y en ⌘K. La Webapp (`hermes webapp`) es el mismo espacio servido por el gateway en el navegador;
+la pestaña allí no se ha probado aún.
 
 El panel y Desktop pintan la misma pestaña: `plugin/hermes-sdd/ui/sdd.js` es el único código, y
 `python3 plugin/hermes-sdd/ui/construir.py` genera `dashboard/dist/index.js` y `desktop/plugin.js` con el adaptador
@@ -93,6 +96,25 @@ donde se instaló, y en el Mac aparece como «unavailable (remote backend)». Pa
 from Git** con el destino Desktop marcado, o a mano: copia `plugin/hermes-sdd/desktop/plugin.js` del mismo commit que
 corre en hermes-win a `$HERMES_HOME/desktop-plugins/hermes-sdd/plugin.js` del Mac y actívala en **Capabilities →
 Plugins**. Tiene que ser del mismo commit: la pestaña y `plugin_api.py` cambian juntos.
+
+### Telegram: un gateway, varios perfiles y un tema por proyecto
+
+Un solo gateway (el del perfil por defecto) atiende Telegram para todos los perfiles: en Hermes 1.0 es el **multiplex**
+(`hermes gateway status` muestra `served_profiles`). Las puertas, `/nuevo`, `/estado`… las atiende el plugin hermes-sdd
+del perfil por defecto. Cada encargado (`sdd-p-<proyecto>`) contesta en su tema «🧭 proyecto» del chat con el bot
+gracias a una **ruta** en `gateway.profile_routes` (chat y `thread_id` → perfil). Lo que hay que saber:
+
+- **Las rutas se leen al arrancar el gateway.** Al enlazar un tema (`/encargado`, `encargado.sh crear`) o al quitarlo
+  (`encargado.sh borrar`) se le pide al gateway que se reinicie con SIGUSR1: lo hace en cuanto queda libre (espera a las
+  etapas en curso). Hasta entonces queda una marca en `~/.hermes/hermes-sdd/rutas-pendientes/` y el vigía del encargado
+  avisa en `local` (o en la bandeja de Hermes con `"vigia_inbox": true`; ver [encargado.md](encargado.md)). Si nada
+  vuelve a levantar el gateway (lanzado a mano, sin systemd ni launchd), no se manda la señal y se pide reiniciarlo.
+- **Sin multiplex** (`multiplex_standalone_reason` en el estado del gateway) ningún encargado contesta en su tema:
+  `lib/comprobar-hermes.sh` lo avisa.
+- Una ruta a un perfil que ya no existe deja el tema mudo (Hermes descarta lo que se escribe en él): `instalar.sh` quita
+  las de encargados borrados, y `encargado.sh borrar` quita la suya antes que el perfil.
+- `hermes plugins enable/disable` recarga los plugins del gateway en marcha, pero los manejadores que el plugin ya
+  enganchó en Telegram (los botones de las puertas) siguen hasta reiniciar: tras instalar una versión nueva, reinicia.
 
 ## Añadir un canal (Slack, email…)
 

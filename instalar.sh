@@ -284,8 +284,10 @@ if grep -q '^FALTA' <<< "$COMP"; then
 fi
 sed -n 's/^AVISO /  AVISO: /p' <<< "$COMP"
 if $PLUGIN_CAMBIA || [ "$ANTES_ACTUAL" != "$DEST" ] || [ -n "$RUTAS_FUERA" ]; then
-  echo "Listo. Reinicia el gateway (hermes gateway restart) y el panel (hermes dashboard) para cargar el plugin"
-  echo "  Hermes Desktop: Capabilities → Plugins → Rescan y activa «SDD» (la primera vez está apagada)."
+  echo "Listo. Reinicia el gateway para cargar el plugin: hermes gateway restart"
+  echo "  (con trabajo en marcha Hermes 1.0 no reinicia; kill -USR1 \$(jq .pid ~/.hermes/gateway.pid) lo reinicia en cuanto quede libre)"
+  echo "  Hermes Desktop o la Webapp (hermes webapp): Hermes Market → Plugins (o Capabilities → Plugins) → Rescan y activa «SDD» (la primera vez está apagada)."
+  echo "  El panel clásico (hermes dashboard) está obsoleto en Hermes 1.0; si aún lo usas, reinícialo también."
 else
   echo "Listo. Nada nuevo que cargar: no hace falta reiniciar el gateway."
 fi
