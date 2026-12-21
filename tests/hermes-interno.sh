@@ -114,7 +114,7 @@ grep -q 'kill -USR1' "$ROOT/instalar.sh" && grep -q 'Hermes Market' "$ROOT/READM
 # cómo volver atrás
 D="$ROOT/docs/actualizar-hermes.md"; falta=""
 for x in "hermes update --plan" "comprobar-hermes.sh" "tests/todo.sh" "instalar-hermes.sh" "bash instalar.sh" "--probada" "hermes-win.txt" \
-         "SIGUSR1" "/estado" "## Volver atrás"; do grep -qF -- "$x" "$D" 2>/dev/null || falta="$falta «$x»"; done
+         "SIGUSR1" "/estado" "## Volver atrás"; do grep -qF -- "$x" "$D" 2>/dev/null || falta="${falta} «${x}»"; done
 [ -z "$falta" ] && grep -q 'actualizar-hermes.md' "$ROOT/README.md" && ok "docs/actualizar-hermes.md: el procedimiento de actualizar Hermes, enlazado en el README" \
   || bad "procedimiento de actualizar Hermes: falta${falta:- el enlace en el README}"
 # H8-versiones: una sola versión del plugin. El panel (dashboard/manifest.json) se quedó en 0.3.1 con plugin.yaml en 0.3.2
