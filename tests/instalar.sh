@@ -23,6 +23,13 @@ grep -q "profile create sdd-estacion" "$T/log" && grep -q "profile create sdd-ej
   && ok "crea los perfiles que faltan" || bad "perfiles: $(cat "$T/log")"
 [ "$(jq -r '.global.kanban.max_in_progress' "$T/conf.json")" = 1 ] && ok "fija kanban.max_in_progress = 1 (una etapa a la vez)" || bad "max_in_progress"
 [ "$(jq -r '.perfiles["sdd-estacion"].timeouts.tools.sequential_call' "$T/conf.json")" = 7500 ] && ok "ajustes del perfil escritos" || bad "ajustes: $(cat "$T/conf.json")"
+# CA-7: todas las órdenes del plugin (ORDENES, comandos.py) van delante en el menú de Telegram; /entregar se quedaba fuera
+ORD=$(python3 -I -c 'import ast,sys
+for n in ast.walk(ast.parse(open(sys.argv[1]).read())):
+    if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "ORDENES": print(" ".join(e.elts[0].value for e in n.value.elts))' "$ROOT/plugin/hermes-sdd/comandos.py")
+MENU=$(jq -r '.global.platforms.telegram.extra.command_menu.priority // [] | join(" ")' "$T/conf.json")
+FALTAN=$(for o in $ORD; do grep -qw "$o" <<< "$MENU" || printf '%s ' "$o"; done)
+[ -n "$ORD" ] && [ -z "$FALTAN" ] && ok "el menú de Telegram lleva delante todas las órdenes del plugin ($(wc -w <<< "$ORD" | tr -d ' '))" || bad "órdenes del plugin fuera de la prioridad del menú: ${FALTAN:-no se leyó ORDENES}"
 
 # 2. repetir: no borra ni recrea perfiles, ningún «config set» (cada uno reescanea el perfil) y no toca «actual»
 : > "$T/log"; o=$(bash "$ROOT/instalar.sh" 2>&1); rc=$?
