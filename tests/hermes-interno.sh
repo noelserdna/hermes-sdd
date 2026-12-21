@@ -110,6 +110,13 @@ x=$(grep -n 'hermes dashboard' "$ROOT/README.md" "$ROOT/docs/canales.md" "$ROOT/
 [ -z "$x" ] && ok "donde se nombra «hermes dashboard» se dice que está obsoleto en Hermes 1.0" || bad "«hermes dashboard» sin decir que está obsoleto: $(cut -d: -f1,2 <<< "$x" | tr '\n' ' ')"
 grep -q 'kill -USR1' "$ROOT/instalar.sh" && grep -q 'Hermes Market' "$ROOT/README.md" && grep -q -i 'multiplex' "$ROOT/docs/canales.md" \
   && ok "instalar.sh y la documentación explican el reinicio de la 1.0, Hermes Market y el multiplex" || bad "falta en la documentación: el reinicio con SIGUSR1, Hermes Market o el multiplex"
+# H8-update: hay un procedimiento escrito para actualizar Hermes (antes, «grep 'hermes update'» daba 0), con sus pasos y
+# cómo volver atrás
+D="$ROOT/docs/actualizar-hermes.md"; falta=""
+for x in "hermes update --plan" "comprobar-hermes.sh" "tests/todo.sh" "instalar-hermes.sh" "bash instalar.sh" "--probada" "hermes-win.txt" \
+         "SIGUSR1" "/estado" "## Volver atrás"; do grep -qF -- "$x" "$D" 2>/dev/null || falta="$falta «$x»"; done
+[ -z "$falta" ] && grep -q 'actualizar-hermes.md' "$ROOT/README.md" && ok "docs/actualizar-hermes.md: el procedimiento de actualizar Hermes, enlazado en el README" \
+  || bad "procedimiento de actualizar Hermes: falta${falta:- el enlace en el README}"
 # H8-versiones: una sola versión del plugin. El panel (dashboard/manifest.json) se quedó en 0.3.1 con plugin.yaml en 0.3.2
 v1=$(sed -nE 's/^version: *"?([^"]+)"?$/\1/p' "$ROOT/plugin/hermes-sdd/plugin.yaml"); v2=$(jq -r .version "$ROOT/plugin/hermes-sdd/dashboard/manifest.json")
 v3=$(jq -r .version "$ROOT/metodo/.claude-plugin/plugin.json")
