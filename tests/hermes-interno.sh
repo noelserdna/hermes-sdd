@@ -104,4 +104,9 @@ read -r pv pc < <(grep -E '^v[0-9]' "$P")
 # plugin no carga y lo dice, en vez de fallar a mitad de una etapa. Y la documentación no manda instalar uno más viejo
 grep -q '^requires_hermes: ">=1\.0"' "$ROOT/plugin/hermes-sdd/plugin.yaml" && ok "plugin.yaml exige Hermes ≥ 1.0" || bad "requires_hermes: $(grep requires_hermes "$ROOT/plugin/hermes-sdd/plugin.yaml")"
 grep -q 'hermes-agent) ≥ 1\.0' "$ROOT/README.md" && ok "README: pide Hermes ≥ 1.0" || bad "README: $(grep -o 'hermes-agent) ≥ [0-9.]*' "$ROOT/README.md")"
+# H8-versiones: una sola versión del plugin. El panel (dashboard/manifest.json) se quedó en 0.3.1 con plugin.yaml en 0.3.2
+v1=$(sed -nE 's/^version: *"?([^"]+)"?$/\1/p' "$ROOT/plugin/hermes-sdd/plugin.yaml"); v2=$(jq -r .version "$ROOT/plugin/hermes-sdd/dashboard/manifest.json")
+v3=$(jq -r .version "$ROOT/metodo/.claude-plugin/plugin.json")
+[ -n "$v1" ] && [ "$v1" = "$v2" ] && [ "$v1" = "$v3" ] && ok "plugin.yaml, el manifiesto del panel y el método dicen la misma versión ($v1)" \
+  || bad "versiones distintas: plugin.yaml $v1, dashboard/manifest.json $v2, metodo/.claude-plugin/plugin.json $v3"
 exit $fail
