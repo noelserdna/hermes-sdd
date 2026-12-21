@@ -82,10 +82,12 @@ o=$(bash "$ROOT/encargado.sh" tema "$T/tienda" 12345 4242 2>&1); [ ! -f "$M/sdd-
 
 # CA-4: borrar quita la ruta ANTES que el perfil: una ruta a un perfil que no existe deja el tema mudo (Hermes 1.0.2
 # descarta sus mensajes; en hermes-win había cuatro el 12-dic)
-: > "$T/f/log"; o=$(bash "$ROOT/encargado.sh" borrar "$T/ocupado" 2>&1)
+rm -f "$T/usr1"; : > "$T/f/log"; o=$(bash "$ROOT/encargado.sh" borrar "$T/ocupado" 2>&1)
 v=$(grep -E "profile delete|config set" "$T/f/log" | awk '{print $1, $2}' | tr '\n' ',')
 [ "$v" = "config set,profile delete," ] && ! jq -e '.global.gateway.profile_routes | any(.name == "encargado-ocupado")' "$T/f/conf.json" >/dev/null && [ ! -f "$M/sdd-p-ocupado" ] \
   && ok "borrar: primero la ruta, luego el perfil, y la marca también" || bad "borrar: $v $o"
+# H8-borrar: quitada la ruta, el gateway se reinicia solo para olvidarla (SIGUSR1, como crear); antes lo pedía a mano
+espera '[ -s "$T/usr1" ]' && ! grep -q "reinicia el gateway" <<< "$o" && ok "borrar: pide el reinicio al gateway (SIGUSR1), no a la persona" || bad "borrar no manda la señal: $o"
 
 # 5. el lado del plugin
 python3 "$ROOT/tests/plugin_encargado.py" || fail=1
