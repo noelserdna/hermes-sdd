@@ -446,6 +446,7 @@ en un contenedor o una firma con llave física lo *impiden*.
 - [docs/canales.md](docs/canales.md): Telegram, el panel y el canal local, la identidad de cada uno y cómo añadir otros.
 - [docs/ejecutores.md](docs/ejecutores.md): Claude Code o Hermes por etapa, con modelos y costes.
 - [docs/encargado.md](docs/encargado.md): el encargado del proyecto (diseño, fases y qué puede hacer en cada una).
+- [docs/actualizar-hermes.md](docs/actualizar-hermes.md): cómo actualizar Hermes (probar la versión nueva, actualizar, prueba de humo y volver atrás).
 - [docs/metodo/](docs/metodo/): el método por dentro (constitución, ruta, aceptación, preguntas asíncronas, convenciones de git).
 
 ## Origen
