@@ -22,7 +22,7 @@ HOME = N.HOME
 _leer, _ahora, _respuestas = N.leer, N.ahora, N.respuestas
 
 __all__ = ["_persona_de", "_chats", "_config", "_en_silencio", "_teclado", "_plural", "_corta_linea", "_resultado_claro",
-           "_cabecera", "_render", "_texto_abierta", "_sobrante", "_cabe", "_frenado", "_con_espera", "_publicar", "_editar", "_sincronizar",
+           "_cabecera", "_render", "_texto_abierta", "_sobrante", "_cabe", "_frenado", "_con_espera", "_aviso", "_publicar", "_editar", "_sincronizar",
            "_decidir", "_on_boton", "_pendientes", "_pendientes_guardar", "_pendientes_hay", "_pendientes_sacar",
            "_on_respuesta", "_enviar_demo", "_texto_leccion", "_avisar_lecciones", "_on_leccion", "_enganchar"]
 
@@ -207,6 +207,21 @@ def _frenado(e: Exception) -> float:
     P._RT.tg_hasta = max(P._RT.tg_hasta, time.time() + s)
     log.warning("hermes-sdd: Telegram pide esperar %d s antes de seguir enviando", s)
     return s
+
+
+async def _aviso(bot, chat, **k) -> bool:
+    """Un aviso suelto (vigía, lecciones, resúmenes). True si salió. False si Telegram lo frena o sigue frenado
+    (RetryAfter): no se da por enviado y quien llama lo repite en una vuelta posterior, pasada la espera. Cualquier otro
+    fallo sube, como antes (quien llama lo anota y sigue)."""
+    if time.time() < P._RT.tg_hasta:
+        return False
+    try:
+        await bot.send_message(chat_id=int(chat), **k)
+        return True
+    except Exception as e:
+        if _frenado(e):
+            return False
+        raise
 
 
 async def _con_espera(envio):
@@ -492,12 +507,14 @@ async def _avisar_lecciones(bot) -> None:
         if l.get("avisada") == clave:
             continue
         texto, teclado = _texto_leccion(l)
+        frenado = False
         for chat in _chats():
             try:
-                await bot.send_message(chat_id=int(chat), text=texto[:4000], reply_markup=teclado)
+                frenado |= not await _aviso(bot, chat, text=texto[:4000], reply_markup=teclado)
             except Exception as e:
                 log.warning("hermes-sdd: aviso de la lección %s: %s", l["id"], e)
-        PL.marcar_avisada(l["id"], clave)
+        if not frenado:   # frenado por Telegram: se repite pasada la espera
+            PL.marcar_avisada(l["id"], clave)
 
 
 async def _on_leccion(update, context) -> None:

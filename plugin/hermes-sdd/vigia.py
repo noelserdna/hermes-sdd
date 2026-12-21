@@ -53,15 +53,17 @@ async def _avisar_fallos(bot) -> None:
                     and not PR.espera_persona(t):   # EJ-6: espera a la persona en su puerta, no se ha parado
                 clave = f"{b['slug']}/{t['id']}/{t.get('status')}"
                 if clave not in avisados:
-                    nuevos.append(clave)
+                    salio = True
                     for chat in P._chats():
                         # la lista del kanban no trae latest_summary (solo `show`): el motivo está en el último error o el resultado
                         motivo = P._corta_linea(t.get("last_failure_error") or t.get("latest_summary") or t.get("result") or "")
-                        await bot.send_message(chat_id=int(chat), text=(
+                        salio &= await P._aviso(bot, chat, text=(
                             f"⚠️ «{b['slug']}» se ha parado en «{t.get('title')}».\n"
                             + (f"Motivo: {motivo}\n" if motivo else "")
                             + "No sigue solo: hay que revisarlo y relanzar ese paso.\n"
                             f"(Detalle técnico: hermes kanban --board {b['slug']} show {t['id']})"))
+                    if salio:   # frenado por Telegram: se repite pasada la espera
+                        nuevos.append(clave)
     if nuevos:   # con cerrojo y sobre lo que haya ahora en disco: lo leído al empezar puede tener minutos
         N.actualizar(HOME / "avisos.json", lambda a: sorted(set(a or []) | set(nuevos)), [])
 
@@ -110,13 +112,39 @@ async def _reintentar_perdidos(bot=None) -> list:
                      P._corta_linea(t.get("last_failure_error") or "", 80), vez, nueva)
             if bot is not None:
                 for chat in P._chats():
+                    texto = (f"🔁 «{b}»: el kanban perdió el paso «{t.get('title')}» (no falló él); lo repito solo "
+                             f"({vez} de {REINTENTOS_MAX}).")
                     try:
-                        await bot.send_message(chat_id=int(chat), disable_notification=True, text=(
-                            f"🔁 «{b}»: el kanban perdió el paso «{t.get('title')}» (no falló él); lo repito solo "
-                            f"({vez} de {REINTENTOS_MAX})."))
+                        if not await P._aviso(bot, chat, disable_notification=True, text=texto):
+                            _aviso_pendiente(chat, texto)   # frenado por Telegram: sale en el vigía, pasada la espera
                     except Exception as e:
                         log.debug("hermes-sdd: aviso de reintento: %s", e)
     return hechos
+
+
+# Avisos que ya no se pueden repetir desde donde nacieron (el reintento ya se hizo) y que Telegram frenó: esperan aquí
+# y los saca el vigía cuando acaba la espera
+AVISOS_PENDIENTES = HOME / "avisos_pendientes.json"
+
+
+def _aviso_pendiente(chat, texto: str) -> None:
+    N.actualizar(AVISOS_PENDIENTES, lambda l: ((l or []) + [{"chat": str(chat), "texto": texto}])[-50:], [])
+
+
+async def _avisos_pendientes(bot) -> None:
+    pendientes = _leer(AVISOS_PENDIENTES, []) or []
+    if bot is None or not pendientes:
+        return
+    hechos = 0
+    for a in pendientes:
+        try:
+            if not await P._aviso(bot, a["chat"], disable_notification=True, text=a["texto"]):
+                break
+        except Exception as e:
+            log.debug("hermes-sdd: aviso pendiente: %s", e)
+        hechos += 1
+    if hechos:
+        N.actualizar(AVISOS_PENDIENTES, lambda l: (l or [])[hechos:], [])
 
 
 def _reintento_reservar(clave: str, delta: int = 1) -> int:
@@ -153,18 +181,20 @@ async def _vigia_etapas(bot) -> None:
     avisadas = set(_leer(HOME / "alertas_avisadas.json", []) or [])
     actuales = {f"{b}|{l}" for b, ls in alertas.items() for l in ls}
     if bot is not None:
+        frenadas = set()   # Telegram las frenó: se repiten pasada la espera
         for clave in sorted(actuales - avisadas):
             b, linea = clave.split("|", 1)
             partes = [x.strip() for x in linea.split("|")]
             for chat in P._chats():
                 try:
-                    await bot.send_message(chat_id=int(chat), text=(
+                    if not await P._aviso(bot, chat, text=(
                         f"🫥 «{b}»: la etapa «{partes[1] if len(partes) > 1 else ''}» lleva más de "
                         f"{PR.SIN_LATIDO_MIN} min sin dar señales de vida.\n"
-                        "Puede estar colgada o esperando algo. Mírala con /estado " + b))
+                        "Puede estar colgada o esperando algo. Mírala con /estado " + b)):
+                        frenadas.add(clave)
                 except Exception as e:
                     log.warning("hermes-sdd: aviso de etapa sin latido: %s", e)
-        avisadas = actuales   # se olvida lo que ya se recuperó
+        avisadas = actuales - frenadas   # se olvida lo que ya se recuperó
     else:
         avisadas &= actuales   # sin Telegram no se avisa: se avisará cuando enganche
     _escribir(HOME / "alertas_avisadas.json", sorted(avisadas))
@@ -206,16 +236,19 @@ async def _vigia_plugin(bot) -> None:
 async def _vigia(bot) -> None:
     """Cada minuto: cuota que ya se reinició, mensaje vivo por proyecto y resúmenes programados."""
     cuota = _leer(HOME / "cuota.json")
+    await _avisos_pendientes(bot)
     if bot is not None and cuota and cuota.get("motivo") == "sesion" and not cuota.get("avisado"):   # un aviso, no uno por reintento
+        frenado = False
         for chat in P._chats():
             try:
-                await bot.send_message(chat_id=int(chat), text=(
+                frenado |= not await P._aviso(bot, chat, text=(
                     "⛔ Claude no tiene sesión: las etapas están aparcadas y se reintentan cada 15 min.\n"
                     "Entra con /login en Claude Code (en esta máquina) y siguen solas."))
             except Exception as e:
                 log.warning("hermes-sdd: aviso de sesión: %s", e)
-        cuota["avisado"] = True
-        _escribir(HOME / "cuota.json", cuota)
+        if not frenado:   # frenado por Telegram: se repite pasada la espera
+            cuota["avisado"] = True
+            _escribir(HOME / "cuota.json", cuota)
     if cuota and time.time() >= cuota.get("reset_at", 0):
         (HOME / "cuota.json").unlink(missing_ok=True)
         proys = await P._proyectos()
@@ -257,8 +290,11 @@ async def _vigia(bot) -> None:
         clave = f"{hoy} {hora}"
         if datetime.now().strftime("%H:%M") >= hora and clave not in enviados:
             texto = await P._resumen_periodico()
+            salio = True
             for chat in P._chats():
-                await bot.send_message(chat_id=int(chat), text=texto[:4000])
+                salio &= await P._aviso(bot, chat, text=texto[:4000])
+            if not salio:   # frenado por Telegram: se repite pasada la espera
+                continue
             enviados[clave] = _ahora()
             _escribir(HOME / "resumenes.json", dict(list(enviados.items())[-20:]))
 
