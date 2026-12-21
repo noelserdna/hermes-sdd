@@ -200,6 +200,10 @@ crear >/dev/null; enc_blindado && ok "con los plugins de un «hermes update»: c
 L=$(pj .skills.index_desc_limit); case "$L" in ''|null) L=60 ;; esac
 D=$(sed -nE 's/^description: *"?(.*[^"])"?$/\1/p' "$ROOT"/encargado/skills/*/SKILL.md | awk '{print length($0)}' | sort -rn | head -1)
 [ "${D:-0}" -gt 60 ] && [ "$L" -ge "$D" ] && [ "$L" -le 1024 ] && ok "las descripciones de sus skills caben en el índice ($D de $L caracteres)" || bad "el índice de skills corta a $L y la descripción más larga tiene ${D:-?}"
+# H8-bienvenida: en su primer mensaje, Hermes 1.0.2 le pide presentarse, mencionar /help y OFRECER construir un perfil
+# de la persona (agent/onboarding.py, profile_build_directive; lo aplica el gateway al primer contacto de un perfil sin
+# sesiones). Parecía la bienvenida de Hermes, no su carta (prueba de /encargado, 12-dic). Lo apaga onboarding.profile_build
+[ "$(pj .onboarding.profile_build)" = '"off"' ] && ok "el encargado no ofrece construir un perfil de la persona (onboarding.profile_build off)" || bad "onboarding.profile_build: $(pj .onboarding)"
 # SE-9: repetirlo sin cambios no escribe nada (cada «config set» hace que Hermes reescanee el perfil, y la segunda
 # escritura del .env o del SOUL, también)
 touch -t 202001010101 "$PP/SOUL.md" "$PP/.env" "$PP/shell-hooks-allowlist.json"
