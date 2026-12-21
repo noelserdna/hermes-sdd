@@ -456,8 +456,34 @@ async def rafagas():
         m.log.disabled = False; m._RT["app"] = app; os.environ["TELEGRAM_HOME_CHANNEL"] = "111"; idx.unlink(missing_ok=True)
         (HOME / "aprobadores.json").write_text(json.dumps({"andres": {"nombre": "Andrés", "rol": "Cliente", "canales": {"telegram": "111"}}}))
 
+async def lecciones_frenadas():
+    # H8-avisos: el aviso de una lección que espera a una persona se daba por enviado aunque Telegram lo frenara (RetryAfter)
+    from telegram.error import RetryAfter
+    PL = m._avisar_lecciones.__globals__["PL"]
+    antes = (PL.pendientes, PL.marcar_avisada)
+    lec = {"id": "L-009", "estado": "propuesta", "etapa": "implementar", "regla": "Probar con datos reales", "usos": [],
+           "evidencias": [{"proyecto": "demo", "tipo": "puerta", "ref": "g1", "resumen": "x"}], "por": "encargado de demo"}
+    marcadas = []
+    PL.pendientes = lambda: [] if lec.get("avisada") else [lec]
+    def marcar(lid, clave): marcadas.append(lid); lec["avisada"] = clave
+    PL.marcar_avisada = marcar
+    class Frena(Bot):
+        def __init__(b): super().__init__(); b.frenos = 1
+        async def send_message(b, chat_id, text, **k):
+            if b.frenos: b.frenos -= 1; raise RetryAfter(1)
+            return await super().send_message(chat_id, text, **k)
+    m.log.disabled = True
+    try:
+        b = Frena(); m._RT.tg_hasta = 0
+        await m._avisar_lecciones(b); await m._avisar_lecciones(b)
+        ok(not marcadas and not b.enviados, f"lección frenada por Telegram: no se da por avisada ({marcadas})")
+        await asyncio.sleep(1.2); await m._avisar_lecciones(b); await m._avisar_lecciones(b)
+        ok(marcadas == ["L-009"] and len(b.enviados) == 1, f"y al acabar la espera sale, una vez ({len(b.enviados)})")
+    finally:
+        m.log.disabled = False; PL.pendientes, PL.marcar_avisada = antes
+
 async def todo():
     await main(); await sin_mensaje(); await rafagas(); await formulario_y_operacion(); await jev(); await superada(); await firmada_fuera()
-    await reintentos(); await puerta_rota(); await cerrojos()
+    await reintentos(); await puerta_rota(); await cerrojos(); await lecciones_frenadas()
 
 asyncio.run(todo()); sys.exit(1 if fallos else 0)

@@ -145,6 +145,48 @@ async def vigia():
     ok(json.loads((HOME / "alertas.json").read_text())["proyectos"] == {}, "recuperada, desaparece del panel")
 asyncio.run(vigia())
 
+# 5a. H8-avisos: Telegram frena (RetryAfter: «espera N s») un aviso del vigía. Se daba por enviado y se perdía (H1 solo
+#     lo arregló para las puertas). Ahora no se marca: sale cuando acaba la espera, y una sola vez
+async def vigia_frenado():
+    v = cargar("hsdd_frenado"); R3 = T / "callada"; (R3 / ".sdd/hermes/runs").mkdir(parents=True); (R3 / ".git").mkdir()
+    viejo = time.time() - 3 * 3600
+    for f in (R3 / ".sdd/hermes/runs/r1.json", R3 / ".git/index"):
+        f.write_text("x"); os.utime(f, (viejo, viejo))
+    tarjeta = {"id": "t_8", "title": "Implementar FASE-2", "status": "running", "assignee": "sdd-estacion", "started_at": int(viejo)}
+    async def proys(): return {"callada": str(R3)}
+    async def tarjs(b): return [tarjeta]
+    v._proyectos, v._tarjetas = proys, tarjs
+    (HOME / "alertas_avisadas.json").unlink(missing_ok=True)
+    class RetryAfter(Exception):
+        retry_after = 1
+    enviados, frenos = [], [1]
+    class Bot:
+        async def send_message(s, chat_id, text, **k):
+            if frenos[0]:
+                frenos[0] -= 1; raise RetryAfter("Flood control exceeded. Retry in 1 seconds")
+            enviados.append(text)
+    v.log.disabled = True
+    try:
+        await v._vigia_etapas(Bot())
+        await v._vigia_etapas(Bot())   # aún dentro de la espera
+        ok(not enviados, f"aviso de etapa sin latido frenado: no sale durante la espera ({len(enviados)})")
+        await asyncio.sleep(1.2); await v._vigia_etapas(Bot()); await v._vigia_etapas(Bot())
+        ok(len(enviados) == 1 and "Implementar FASE-2" in enviados[0], f"y al acabarla sale, una vez ({len(enviados)})")
+        # el de «Claude no tiene sesión»: tampoco se da por avisado si Telegram lo frena
+        (HOME / "sdd.json").write_text(json.dumps({"resumenes": [], "mensaje_vivo": False, "mantenimiento": None}))
+        (HOME / "cuota.json").write_text(json.dumps({"motivo": "sesion", "reset_at": time.time() + 3600}))
+        async def nada(): return {}
+        v._proyectos = nada
+        enviados.clear(); frenos[0] = 1; v._RT.tg_hasta = 0
+        await v._vigia(Bot())
+        await asyncio.sleep(1.2); await v._vigia(Bot()); await v._vigia(Bot())
+        ok(sum("no tiene sesión" in t for t in enviados) == 1, f"aviso de sesión frenado: sale al acabar la espera, una vez ({enviados})")
+    finally:
+        v.log.disabled = False
+        for f in ("sdd.json", "cuota.json", "alertas_avisadas.json"):
+            (HOME / f).unlink(missing_ok=True)
+asyncio.run(vigia_frenado())
+
 # 5b. PL-4: hermes-sdd apagado en el perfil por defecto con el gateway en marcha (un clic en Hermes Desktop): el bucle que
 #     aún corre lo dice por Telegram, una vez; si se vuelve a apagar, otra
 async def plugin_apagado():
