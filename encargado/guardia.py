@@ -108,6 +108,148 @@ def git(args: list, cwd: str, entorno: list) -> str | None:
     return None if sub in GIT_LECTURA else f"git {sub} en el proyecto (solo lectura: log, show, diff, status…)"
 
 
+def larga(a: str, *nombres: str) -> bool:
+    """¿Es «a» una de esas opciones largas, quizá abreviada (getopt_long acepta prefijos) o con «=valor»?"""
+    n = a.split("=")[0]
+    return n.startswith("--") and len(n) > 2 and any(x.startswith(n) for x in nombres)
+
+
+def corta(args: list, letra: str, con_valor: str) -> bool:
+    """¿Lleva alguna agrupación de opciones cortas («-ro f») la letra? «con_valor»: las que se comen el resto."""
+    for a in itertools.takewhile(lambda a: a != "--", args):
+        if a.startswith("-") and not a.startswith("--"):
+            for ch in a[1:]:
+                if ch == letra:
+                    return True
+                if ch in con_valor:
+                    break
+    return False
+
+
+def sed_escribe(guion: str) -> bool:
+    """¿Escribe o ejecuta algo el guion de sed (w, W, e, o las banderas w/e de s)? Si no se entiende, sí (fail-closed)."""
+    i, n = 0, len(guion)
+
+    def direccion(i: int) -> int:
+        if i < n and guion[i] in "/\\":
+            d = "/"
+            if guion[i] == "\\":
+                i += 1
+                d = guion[i] if i < n else ""
+            i += 1
+            while i < n and guion[i] != d:
+                i += 2 if guion[i] == "\\" else 1
+            if i >= n:
+                raise ValueError
+            i += 1
+            while i < n and guion[i] in "IM":
+                i += 1
+        else:
+            while i < n and (guion[i].isdigit() or guion[i] in "$~+"):
+                i += 1
+        return i
+
+    try:
+        while i < n:
+            while i < n and guion[i] in " \t\n;{}!":
+                i += 1
+            if i >= n:
+                break
+            i = direccion(i)
+            if i < n and guion[i] == ",":
+                i = direccion(i + 1)
+            while i < n and guion[i] in " \t!":
+                i += 1
+            if i >= n:
+                break
+            cmd = guion[i]
+            i += 1
+            if cmd in "wWe":
+                return True
+            if cmd in "sy":
+                d = guion[i]
+                i += 1
+                for _ in range(2):
+                    while i < n and guion[i] != d:
+                        i += 2 if guion[i] == "\\" else 1
+                    if i >= n:
+                        raise ValueError
+                    i += 1
+                while i < n and guion[i] not in ";\n}":
+                    if cmd == "s" and guion[i] in "we":
+                        return True
+                    i += 1
+            elif cmd in "aicrRbtTv:#":   # texto, fichero que se lee o etiqueta hasta el final
+                while i < n and guion[i] != "\n" and not (cmd in "btT" and guion[i] in ";}"):
+                    i += 1
+            elif cmd in "pPdDnNgGhHxlqQz=F":
+                while i < n and guion[i].isdigit():
+                    i += 1
+            elif cmd in "{}":
+                pass
+            else:
+                return True
+    except (ValueError, IndexError):
+        return True
+    return False
+
+
+def sed(args: list) -> str | None:
+    if "-n" not in args or any(a.startswith("-i") or larga(a, "--in-place") for a in args):
+        return "sed que no es solo lectura (-n)"
+    guiones, sueltos, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        if larga(a, "--expression"):
+            guiones.append(a.split("=", 1)[1] if "=" in a else (args[i + 1] if i + 1 < len(args) else ""))
+            i += 1 if "=" in a else 2
+            continue
+        if larga(a, "--file"):
+            return "sed -f (guion en un fichero)"
+        if a.startswith("-") and not a.startswith("--") and len(a) > 1:
+            for j, ch in enumerate(a[1:], 1):
+                if ch == "f":
+                    return "sed -f (guion en un fichero)"
+                if ch in "el":   # se comen el resto o la palabra siguiente
+                    valor = a[j + 1:] or (args[i + 1] if i + 1 < len(args) else "")
+                    if ch == "e":
+                        guiones.append(valor)
+                    i += 0 if a[j + 1:] else 1
+                    break
+        elif not a.startswith("-"):
+            sueltos.append(a)
+        i += 1
+    if not guiones and sueltos:
+        guiones = sueltos[:1]
+    if any(sed_escribe(g) for g in guiones):
+        return "sed con w, W o e (escribe un fichero o ejecuta otro programa)"
+    return None
+
+
+def escribe_o_ejecuta(cmd: str, args: list) -> str | None:
+    """Las órdenes de lectura que, con ciertas opciones, ejecutan otro programa o escriben un fichero."""
+    if cmd == "rg" and any(a.split("=")[0] == "--pre" for a in args):   # rg no abrevia; --pre-glob solo elige ficheros
+        return "rg --pre (ejecuta otro programa)"
+    if cmd == "sort" and (any(larga(a, "--output", "--compress-program") for a in args) or corta(args, "o", "kotST")):
+        return "sort -o, --output o --compress-program (escribe un fichero o ejecuta otro programa)"
+    if cmd == "tree" and corta(args, "o", ""):
+        return "tree -o (escribe un fichero)"
+    if cmd == "file" and corta(args, "C", "fFmeP"):
+        return "file -C (escribe un fichero)"
+    if cmd == "uniq":
+        sueltos, saltar = [], False
+        for a in args:
+            if saltar:
+                saltar = False
+            elif a in ("-f", "-s", "-w"):
+                saltar = True
+            elif not a.startswith("-") or a == "-":
+                sueltos.append(a)
+        if len(sueltos) > 1:
+            return "uniq con fichero de salida (escribe un fichero)"
+    return None
+
+
 def segmento(seg: list, cwd: str) -> str | None:
     """None si el segmento es de lectura; si no, el motivo."""
     entorno = []
@@ -120,11 +262,12 @@ def segmento(seg: list, cwd: str) -> str | None:
         return None
     cmd, args = os.path.basename(seg[0]), seg[1:]
     if cmd in LECTURA:
-        return None
+        return escribe_o_ejecuta(cmd, args)
     if cmd == "find":
-        return None if not any(a in ("-exec", "-execdir", "-delete", "-ok", "-fprint", "-fls") for a in args) else "find con acciones"
+        return None if not any(a in ("-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
+                               for a in args) else "find con acciones o que escribe un fichero"
     if cmd == "sed":
-        return None if "-n" in args and not any(a.startswith("-i") or a.startswith("--in-place") for a in args) else "sed que no es solo lectura (-n)"
+        return sed(args)
     if cmd == "git":
         return git(args, cwd, entorno)
     if cmd in ("bash", "sh") and args and os.path.basename(args[0]) == "encargado.sh":
