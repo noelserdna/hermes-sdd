@@ -111,6 +111,45 @@ t 2 "$(c 'python3 -c "print(1)"')" "deniega: python suelto"
 t 2 "$(c "python3 $A/plugin/hermes-sdd/hsdd_nucleo.py")" "deniega: otro script del arnés"
 t 2 "$(c 'sed -i s/a/b/ x')" "deniega: sed -i"
 t 2 "$(c 'find . -delete')" "deniega: find -delete"
+# H8-lectura: órdenes de la lista de lectura que ejecutan otro programa o escriben un fichero con sus opciones
+while IFS= read -r x; do t 2 "$(c "$x")" "deniega: $x"; done <<'B'
+rg --pre ./orden x
+rg --pre=./orden x src
+sort --compress-program=orden a
+sort --compress orden a
+sort -o src/app.js a
+sort -ro src/app.js a
+sort --output=src/app.js a
+sort --out src/app.js a
+sed -n 'w src/app.js' a
+sed -n '1,5w src/app.js' a
+sed -n 's/a/b/w src/app.js' a
+sed -n '1e orden' a
+sed -n 's/a/orden/e' a
+sed -n -e p -e 'W src/app.js' a
+sed -n --expression='w src/app.js' a
+sed -n -f guion.sed a
+find . -fprintf src/x '%p'
+find . -fprint0 src/x
+find . -okdir orden {} ;
+tree -o src/app.js
+uniq a src/app.js
+B
+while IFS= read -r x; do t 0 "$(c "$x")" "permite: $x"; done <<'B'
+rg --pre-glob '*.md' -n REQ-F wiki
+rg -n 'w x' src
+sort -rn -k2 a | uniq -c
+sort -t: -k1,1 a
+uniq -c a
+sed -n '1,20p' a
+sed -n '/^## /,/^## /p' a
+sed -n 's/a/b/p' a
+sed -n 's|w|e|gp;/x/{p;q}' a
+sed -n -e 1p -e '$p' a
+find . -name '*.md' -print
+find wiki -type f -newer a
+tree -L 2 wiki
+B
 t 2 '{"tool_name":"execute_code","tool_input":{}}' "deniega: execute_code"
 t 2 'no es json' "deniega: evento ilegible (fail-closed)"
 # preparación (lanzar.sh preparar): además escribe la entrada y puede lanzar su proyecto, y nada más
