@@ -102,6 +102,13 @@ async def _cmd_encargado(raw_args: str = "") -> str:
     repo = proys[nombre]
     try:
         if not any(r == repo for r in encs.values()):
+            # crear tarda un par de minutos (unas 40 llamadas a la CLI de Hermes, de 3-8 s cada una en hermes-win): se dice ya
+            app = P._RT.app
+            if app is not None and uid:
+                try:
+                    await P._aviso(app.bot, uid, text=f"🧭 Preparo el encargado de «{nombre}»: tarda un par de minutos. Te aviso al acabar.")
+                except Exception as e:
+                    log.debug("hermes-sdd: aviso de /encargado: %s", e)
             await P._cli("bash", str(P._root() / "encargado.sh"), "crear", repo, timeout=300)
         rutas = json.loads(await P._cli("hermes", "config", "get", "gateway.profile_routes", "--json") or "[]")
     except Exception as e:
