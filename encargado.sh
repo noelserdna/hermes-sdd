@@ -216,7 +216,7 @@ V
     hermes -p "$P" cron create "every 5m" "$PROMPT" --name vigia --monitor-script vigia.sh --workdir "$REPO" \
       --deliver "$destino" --catch-up off >/dev/null
   fi
-  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino$(case "$destino" in telegram:*) ;; *) [ ! -f "$PENDIENTE" ] || echo " (su tema espera a que se reinicie el gateway)" ;; esac)"
+  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino$([[ "$destino" == telegram:* ]] || [ ! -f "$PENDIENTE" ] || echo " (su tema espera a que se reinicie el gateway)")"
 }
 
 modelo() {
