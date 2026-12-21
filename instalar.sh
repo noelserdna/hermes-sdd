@@ -117,7 +117,7 @@ rsync -a --delete --exclude .git --exclude __pycache__ --exclude '*.pyc' "$SRC/"
 LW="$HH/hermes-agent/optional-skills/research/llm-wiki"
 if [ -d "$LW" ]; then mkdir -p "$NUEVO/encargado/skills" && rsync -a --delete "$LW/" "$NUEVO/encargado/skills/llm-wiki/"
 else echo "  AVISO: no encuentro la skill llm-wiki de Hermes ($LW): el encargado no tendrá su guía del wiki"; fi
-if [ -d "$DEST" ] && diff -rq "$NUEVO" "$DEST" >/dev/null 2>&1; then
+if [ -d "$DEST" ] && diff -rq -x __pycache__ -x "*.pyc" "$NUEVO" "$DEST" >/dev/null 2>&1; then   # (Python deja __pycache__ en la versión en uso)
   rm -rf "$NUEVO"                     # el mismo commit, ya instalado: no se toca el directorio en uso
 else
   [ -d "$DEST" ] && DEST="$DEST-$(date +%Y%m%d%H%M%S)"   # el mismo commit con otro contenido: otro directorio

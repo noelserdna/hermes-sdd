@@ -42,7 +42,7 @@ mkdir -p "$D/plugin/hermes-sdd/__pycache__" "$D/metodo/hooks/lib/__pycache__"
 echo x > "$D/plugin/hermes-sdd/__pycache__/hsdd_nucleo.cpython-311.pyc"; echo x > "$D/metodo/hooks/lib/__pycache__/secretos.cpython-311.pyc"
 o=$(bash "$ROOT/instalar.sh" 2>&1)
 [ "$(readlink "$H/actual")" = "$D" ] && [ "$(find "$H" -mindepth 1 -maxdepth 1 -type d -name "$(basename "$D")*" | wc -l | tr -d ' ')" = 1 ] \
-  && ! echo "$o" | grep -qi "reinicia" && ok "reinstalar el mismo commit con __pycache__ en la versión en uso: ni otro directorio ni reinicio" \
+  && echo "$o" | grep -q "Nada nuevo que cargar" && ok "reinstalar el mismo commit con __pycache__ en la versión en uso: ni otro directorio ni reinicio" \
   || bad "__pycache__: actual → $(readlink "$H/actual"); $(ls "$H" | tr '\n' ' '); $(echo "$o" | grep -i reinicia)"
 # un ajuste distinto: se escribe solo ese
 jq '.perfiles["sdd-estacion"].curator.enabled = true' "$T/conf.json" > "$T/c" && mv "$T/c" "$T/conf.json"
