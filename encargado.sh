@@ -258,6 +258,8 @@ case "$CMD" in
     poner "$P" curator.enabled false; poner "$P" skills.write_approval true
     poner "$P" skills.external_dirs "[\"$ARNES/encargado/skills\"]"
     poner "$P" skills.index_desc_limit 300   # las descripciones enteras en el índice (Hermes las corta a 60)
+    # Sin la bienvenida de Hermes en su primer mensaje: ofrecer «construir un perfil» de la persona (agent/onboarding.py)
+    poner "$P" onboarding.profile_build off
     DENY=$(deny_de "$P"); poner "$P" approvals.deny "$DENY"   # aparte: si fallara, se corta aquí y no se queda sin reglas
     guardia "$P" "python3 -I $ARNES/encargado/guardia.py $REPO $ARNES"
     registrar "$REPO"
