@@ -160,14 +160,11 @@ marcar_pendiente() {
 
 # Pide al gateway que se reinicie para cargar la ruta. Con SIGUSR1 lo hace él cuando no tiene nada en marcha; «hermes
 # gateway restart», sin terminal y con trabajo vivo, sale con 1 y no reinicia. Solo si algo lo vuelve a levantar (systemd,
-# launchd: lo dice el latido del plugin): lanzado a mano, la señal lo apagaría. Con etapas en marcha se sigue
-# esperando: Hermes 1.0.2 saca a sus workers del servicio, pero falta probarlo con una etapa viva.
+# launchd: lo dice el latido del plugin): lanzado a mano, la señal lo apagaría. Con etapas en marcha también: Hermes
+# 1.0.2 espera a que acaben (hermes-win, 12-dic: SIGUSR1 con una etapa de 150 s viva; la etapa terminó, su tarjeta se
+# cerró con su resultado y después «Restart wait complete after 141.6s»).
 reiniciar_si_se_puede() {
   local pid
-  if pgrep -f "/etapa\.sh " >/dev/null 2>&1; then
-    echo "  El tema se activa cuando se reinicie el gateway; hay etapas en marcha: hazlo cuando no las haya (hermes gateway restart)"
-    return 0
-  fi
   pid=$(pid_gateway)
   if [ -n "$pid" ] && jq -e --argjson p "$pid" '.pid == $p and .supervisado == true' "$HOME_SDD/latido.json" >/dev/null 2>&1 &&
      kill -USR1 "$pid" 2>/dev/null; then
