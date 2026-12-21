@@ -61,12 +61,13 @@ bash "$ROOT/encargado.sh" crear "$T/tienda" >/dev/null 2>&1
 repo suelto; gateway false; o=$(bash "$ROOT/encargado.sh" crear "$T/suelto" 2>&1); sleep 0.5
 [ ! -s "$T/usr1" ] && grep -q "hermes gateway restart" <<< "$o" && [ -f "$M/sdd-p-suelto" ] \
   && ok "gateway sin supervisor: no se le manda la señal y pide reiniciarlo a mano" || bad "sin supervisor: $(ls "$T/usr1" 2>&1) $o"
-# 3. con una etapa en marcha se sigue esperando (hasta la prueba de humo de día)
+# 3. con una etapa en marcha también: Hermes 1.0.2 espera a que acabe antes de reiniciarse (probado el 12-dic en hermes-win:
+#    SIGUSR1 con una etapa de 150 s viva; acabó, la tarjeta se cerró con su resultado y luego «Restart wait complete»)
 repo ocupado; gateway true; mkdir -p "$T/otro"; printf '#!/usr/bin/env bash\nsleep 60; :\n' > "$T/otro/etapa.sh"
 bash "$T/otro/etapa.sh" /repo plan & ET=$!
 espera 'pgrep -f "$T/otro/etapa\.sh " >/dev/null'; o=$(bash "$ROOT/encargado.sh" crear "$T/ocupado" 2>&1); sleep 0.5
-[ ! -s "$T/usr1" ] && grep -q "hay etapas en marcha" <<< "$o" && [ -f "$M/sdd-p-ocupado" ] \
-  && ok "con una etapa en marcha no reinicia: lo dice y queda la marca" || bad "con etapa: $o"
+espera '[ -s "$T/usr1" ]' && ! grep -q "hay etapas en marcha" <<< "$o" && [ -f "$M/sdd-p-ocupado" ] \
+  && ok "con una etapa en marcha también manda la señal (Hermes espera a la etapa) y queda la marca" || bad "con etapa, no pide el reinicio: $o"
 { pkill -P "$ET"; kill "$ET"; wait "$ET"; } 2>/dev/null; ET=
 
 # 4. activar (lo lanza el gateway nuevo): el vigía pasa al tema, olvida lo que vio y se quita la marca
