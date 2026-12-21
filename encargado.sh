@@ -87,9 +87,14 @@ ruta_tema() {  # «telegram:<chat>:<hilo>» si la ruta está escrita en la confi
   hermes config get gateway.profile_routes --json 2>/dev/null | jq -r --arg n "encargado-$BOARD" \
     '[.[]? | select(.name == $n)][0] | if . then "telegram:\(.chat_id):\(.thread_id)" else empty end' 2>/dev/null || true
 }
+# CA-6: con «vigia_inbox»: true en sdd.json, lo que no tiene tema va a la bandeja de Hermes 1.0 (Inbox de Desktop y de la
+# web; cron/inbox.py), donde la persona lo ve y puede contestar, en vez de a local. Apagado por defecto hasta la prueba de
+# humo de día (que se vea en el panel del dueño). La bandeja necesita una ronda con agente: el vigía la tiene (no es no_agent).
+inbox_activo() { jq -e '.vigia_inbox == true' "$HOME_SDD/sdd.json" >/dev/null 2>&1; }
 destino_aviso() {
   local d=""
   [ -f "$PENDIENTE" ] && [ -z "${RUTA_CARGADA:-}" ] || d=$(ruta_tema)
+  [ -n "$d" ] || ! inbox_activo || d=inbox
   echo "${d:-local}"
 }
 
@@ -211,7 +216,7 @@ V
     hermes -p "$P" cron create "every 5m" "$PROMPT" --name vigia --monitor-script vigia.sh --workdir "$REPO" \
       --deliver "$destino" --catch-up off >/dev/null
   fi
-  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino$([ "$destino" != local ] || [ ! -f "$PENDIENTE" ] || echo " (su tema espera a que se reinicie el gateway)")"
+  echo "  Vigía: cada 5 min (sin LLM salvo si algo cambia), avisa en $destino$(case "$destino" in telegram:*) ;; *) [ ! -f "$PENDIENTE" ] || echo " (su tema espera a que se reinicie el gateway)" ;; esac)"
 }
 
 modelo() {
