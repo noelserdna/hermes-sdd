@@ -233,7 +233,12 @@ esac
 
 # Menú de Telegram: Bot API admite como mucho 100 órdenes y Hermes muestra 60 por defecto; sin prioridad, las del
 # arnés (plugin) quedan ocultas tras las de Hermes y las skills. Se ponen delante, conservando la prioridad que ya hubiera.
-NUESTRAS='["nuevo","preparar","estado","puertas","cambio","encargado","lecciones","jev","pausar","reanudar","anular","mantenimiento"]'
+# Las del plugin salen de ORDENES (comandos.py), en su orden: una orden nueva entra sola en el menú (CA-7)
+NUESTRAS=$(python3 -I -c 'import ast, json, sys
+for n in ast.walk(ast.parse(open(sys.argv[1], encoding="utf-8").read())):
+    if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "ORDENES":
+        print(json.dumps([e.elts[0].value for e in n.value.elts]))' "$ROOT/plugin/hermes-sdd/comandos.py")
+jq -e 'type == "array" and length > 0' <<< "$NUESTRAS" >/dev/null 2>&1 || { echo "  ERROR: no se pudo leer ORDENES de comandos.py" >&2; exit 1; }
 ANTES=$(hermes config get platforms.telegram.extra.command_menu.priority --json 2>/dev/null || echo '[]')
 jq -e 'type == "array"' <<< "$ANTES" >/dev/null 2>&1 || ANTES='[]'
 poner - platforms.telegram.extra.command_menu.priority "$(jq -c --argjson n "$NUESTRAS" '$n + [.[] | select(. as $x | $n | index($x) | not)]' <<< "$ANTES")" &&

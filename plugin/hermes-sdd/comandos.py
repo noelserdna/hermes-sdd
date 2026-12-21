@@ -266,18 +266,19 @@ async def _cmd_nuevo(raw_args: str = "") -> str:
 
 # (orden, función, descripción, args_hint). args_hint siempre entre [ ]: Hermes deja fuera del menú de Telegram las
 # órdenes cuya ayuda empieza por «<» (argumento obligatorio). Sin argumentos, cada orden explica cómo se usa.
+# El orden es el del menú de Telegram: instalar.sh pone estas órdenes, así, delante de las de Hermes (CA-7).
 ORDENES = (
     ("nuevo", _cmd_nuevo, "Crea y lanza un proyecto", "[nombre] [stack] [qué quieres construir]"),
-    ("jev", _cmd_jev, "Modo de Jev en las puertas", "[proyecto] [modo]"),
-    ("cambio", _cmd_cambio, "Pide un cambio a un proyecto", "[proyecto] [petición]"),
+    ("preparar", _cmd_preparar, "Prepara un proyecto con su encargado", "[nombre] [stack] [qué quieres construir]"),
     ("estado", _cmd_estado, "Estado de los proyectos", "[proyecto]"),
+    ("puertas", _cmd_puertas, "Decisiones pendientes, con sus botones", None),
+    ("cambio", _cmd_cambio, "Pide un cambio a un proyecto", "[proyecto] [petición]"),
+    ("encargado", _cmd_encargado, "Habla con el encargado de un proyecto", "[proyecto]"),
+    ("entregar", _cmd_entregar, "Entrega ya las fases aceptadas", "[proyecto]"),
+    ("lecciones", _cmd_lecciones, "Lecciones entre proyectos", None),
+    ("jev", _cmd_jev, "Modo de Jev en las puertas", "[proyecto] [modo]"),
     ("pausar", _cmd_pausar, "Pausa un proyecto (ahora = detener)", "[proyecto|todo] [ahora]"),
     ("reanudar", _cmd_reanudar, "Reanuda un proyecto en pausa", "[proyecto|todo]"),
     ("anular", _cmd_anular, "Anula la aceptación de una FASE", "[proyecto] [fase] [motivo]"),
-    ("entregar", _cmd_entregar, "Entrega ya las fases aceptadas", "[proyecto]"),
     ("mantenimiento", _cmd_mantenimiento, "Revisa los proyectos entregados", "[proyecto]"),
-    ("puertas", _cmd_puertas, "Decisiones pendientes, con sus botones", None),
-    ("preparar", _cmd_preparar, "Prepara un proyecto con su encargado", "[nombre] [stack] [qué quieres construir]"),
-    ("lecciones", _cmd_lecciones, "Lecciones entre proyectos", None),
-    ("encargado", _cmd_encargado, "Habla con el encargado de un proyecto", "[proyecto]"),
 )
