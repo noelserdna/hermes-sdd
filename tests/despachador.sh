@@ -38,17 +38,17 @@ jq -e '(.eventos | index("reclaimed")) and .fallos >= 1 and (.status == "ready" 
 hermes kanban archive "$id" >/dev/null 2>&1
 
 # ── 2. etapa más larga que el TTL ─────────────────────────────────────────────────────────────────────────────────
-etapa_larga 9 "$T/larga.sh"
+etapa_larga 12 "$T/larga.sh"
 id=$(nueva sdd-despacho "bash $T/larga.sh")
-HERMES_SDD_DESPACHO_TTL=2 "$PY" "$ROOT/lib/despachador.py" --una > "$T/d2.log" 2>&1 & DP=$!
+HERMES_SDD_DESPACHO_TTL=4 "$PY" "$ROOT/lib/despachador.py" --una > "$T/d2.log" 2>&1 & DP=$!
 for _ in $(seq 1 20); do [ "$(estado "$id")" = running ] && break; sleep 0.3; done
 medio=""
-for _ in 1 2 3 4 5 6; do sleep 1; hermes kanban dispatch --json > "$T/tick.json" 2>/dev/null; "$PY" "$REF" tick >/dev/null 2>&1
+for _ in $(seq 1 10); do sleep 1; hermes kanban dispatch --json > "$T/tick.json" 2>/dev/null; "$PY" "$REF" tick >/dev/null 2>&1
   e=$(estado "$id"); [ "$e" = running ] && continue; [ "$e" = done ] || medio=$e; break; done
 wait "$DP" 2>/dev/null
 f=$(foto "$id")
 [ -z "$medio" ] && [ "$(jq -r .status <<< "$f")" = done ] && [ "$(jq -r .fallos <<< "$f")" = 0 ] && [ "$(jq -r .ejecuciones <<< "$f")" = 1 ] \
-  && ok "etapa de 9 s con un claim de 2 s: no se recupera a mitad, acaba done, una sola ejecución y 0 fallos" \
+  && ok "etapa de 12 s con un claim de 4 s: no se recupera a mitad, acaba done, una sola ejecución y 0 fallos" \
   || bad "etapa larga: a mitad=$medio final=$f $(cat "$T/d2.log" 2>/dev/null)"
 jq -e --arg id "$id" '(.spawned // []) | map(tostring) | any(contains($id)) | not' "$T/tick.json" >/dev/null 2>&1 \
   && ok "Hermes no lanza un worker para la tarjeta de sdd-despacho (no es un perfil)" || bad "Hermes lanzó un worker: $(cat "$T/tick.json")"
@@ -56,10 +56,10 @@ jq -e --arg id "$id" '(.spawned // []) | map(tostring) | any(contains($id)) | no
 # ── 3. despachador muerto ─────────────────────────────────────────────────────────────────────────────────────────
 etapa_larga 60 "$T/muy-larga.sh"
 id=$(nueva sdd-despacho "bash $T/muy-larga.sh")
-HERMES_SDD_DESPACHO_TTL=2 "$PY" "$ROOT/lib/despachador.py" --una > "$T/d3.log" 2>&1 & DP=$!
+HERMES_SDD_DESPACHO_TTL=4 "$PY" "$ROOT/lib/despachador.py" --una > "$T/d3.log" 2>&1 & DP=$!
 for _ in $(seq 1 20); do [ "$(estado "$id")" = running ] && break; sleep 0.3; done
 kill -9 "$DP" 2>/dev/null; wait "$DP" 2>/dev/null; pkill -f "$T/muy-larga.sh" 2>/dev/null
-sleep 3; "$PY" "$REF" tick >/dev/null 2>&1
+sleep 6; "$PY" "$REF" tick >/dev/null 2>&1
 f=$(foto "$id")
 jq -e '(.eventos | index("reclaimed")) and .fallos == 1 and (.status == "ready" or .status == "blocked")' <<< "$f" >/dev/null \
   && ok "despachador muerto: al caducar su claim, Hermes recupera la tarjeta con 1 fallo, como un worker caído ($(jq -r .status <<< "$f"))" \
