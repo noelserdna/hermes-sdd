@@ -121,6 +121,28 @@ def _home() -> Path:
     return Path(os.environ.get("HERMES_SDD_HOME") or Path.home() / ".hermes" / "hermes-sdd")
 
 
+# Si no se puede usar la limpieza de Hermes, solo pasa esto (sin claves ni tokens)
+_ENTORNO_BASICO = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TZ",
+                   "HERMES_SDD_HOME", "HERMES_KANBAN_HOME", "HERMES_HOME", "HERMES_DISABLE_LAZY_INSTALLS")
+
+
+def entorno_de_etapa(tid: str, run_id) -> dict:
+    """El entorno con el que corre la etapa: el mismo filtro que la terminal de Hermes, con la que la estación LLM corre
+    etapa.sh (build_subprocess_env: fuera tokens y claves). Quien lanza el despachador es el gateway, que los lleva."""
+    extra = {"HERMES_KANBAN_TASK": tid}
+    if run_id is not None:
+        extra["HERMES_KANBAN_RUN_ID"] = str(run_id)
+    try:
+        from terminal_backends.local import build_subprocess_env
+        env = build_subprocess_env(scrub_secrets=True)
+    except Exception:
+        env = {k: v for k, v in os.environ.items() if k in _ENTORNO_BASICO or k.startswith("LC_")}
+    # La terminal de Hermes también quita HERMES_KANBAN_*; aquí se pone: etapa.sh sabe así su tarjeta sin adivinarla
+    # (con la estación LLM la busca entre las que están en marcha: tarjeta_id)
+    env.update(extra)
+    return env
+
+
 def _matar(p: subprocess.Popen, gracia: float = 10.0) -> None:
     if p.poll() is not None:
         return
@@ -189,9 +211,7 @@ def una(kb, board, claimer: str, ttl: int) -> str | None:
     finally:
         conn.close()
 
-    env = dict(os.environ, HERMES_KANBAN_TASK=tid)
-    if run_id is not None:
-        env["HERMES_KANBAN_RUN_ID"] = str(run_id)
+    env = entorno_de_etapa(tid, run_id)
     cwd = t.workspace_path if t.workspace_path and os.path.isdir(t.workspace_path) else None
     latido = Latido(board, tid, claimer, ttl)
     latido.start()
