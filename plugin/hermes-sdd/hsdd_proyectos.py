@@ -584,7 +584,7 @@ def estado(repo: str, tablero: str | None = None, tarjetas: list | None = None) 
     ts = tarjetas
     activa = next((t for t in ts if t.get("status") == "running"), None)
     # una tarjeta parada deja de contar si después se creó otra con el mismo nombre (el paso se relanzó)
-    bloqueadas = [t for t in ts if t.get("assignee") == "sdd-estacion" and t.get("status") in ("blocked", "triage")
+    bloqueadas = [t for t in ts if N.de_etapa(t) and t.get("status") in ("blocked", "triage")
                   and not any(o.get("title") == t.get("title") and (o.get("created_at") or 0) > (t.get("created_at") or 0) for o in ts)]
     # EJ-6: la que espera respuestas de una persona (kind=needs_input) no está parada: espera en su puerta
     paradas = [t for t in bloqueadas if not espera_persona(t)]
@@ -758,7 +758,7 @@ def sin_latido(repo: str, tarjetas: list, ahora: float | None = None) -> list:
     hace más que eso): colgadas o esperando algo que no llega. Una línea estable por tarjeta."""
     import time as _t
     ahora = ahora or _t.time()
-    corriendo = [t for t in tarjetas if t.get("status") == "running" and t.get("assignee", "sdd-estacion") == "sdd-estacion"]
+    corriendo = [t for t in tarjetas if t.get("status") == "running" and t.get("assignee", "sdd-estacion") in N.ESTACIONES]
     if not corriendo:
         return []
     ultimo = latido_etapa(repo)
@@ -781,7 +781,7 @@ def _vigia_kanban(tab: str, tarjetas: list, e: dict, ahora: float) -> list:
         tramo = next((x for x in reversed(LATIDO_MIN) if mins >= x), None)
         if tramo:
             out.append(f"GATEWAY CALLADO | hermes-sdd | sin latido desde hace más de {tramo} min: no se publican ni firman puertas")
-    estacion = [t for t in tarjetas if t.get("assignee") == "sdd-estacion"]
+    estacion = [t for t in tarjetas if N.de_etapa(t)]
     # Aparcada con hora (scheduled_until: la despierta el kanban) y pasada de hora; sin ella, se mira la cuota
     cuota = float((N.leer(N.HOME / "cuota.json") or {}).get("reset_at") or 0)
     for t in estacion if not e.get("pausado") else []:

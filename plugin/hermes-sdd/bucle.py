@@ -26,7 +26,7 @@ OCUPADO = 75   # firmar.sh: el repo lo tiene una etapa u otra firma (lib/candado
 
 __all__ = ["OCUPADO", "Vivo", "_firmar", "_consultar_jev", "_jev_en_puerta", "_vuelta_puerta", "_vuelta", "_bucle",
            "_es_gateway", "_tomar_candado", "_soltar_candado", "_parar_bucle", "_bucle_en_hilo", "_arrancar_bucle",
-           "_asegurar_bucle", "HOOKS_KANBAN", "_hook_kanban"]
+           "_asegurar_bucle", "HOOKS_KANBAN", "_hook_kanban", "_despachar"]
 
 
 @dataclass
@@ -47,6 +47,9 @@ class Vivo:
     # EJ-3/PL-10: un hook del kanban (en el hilo del despachador) avisa de que algo cayó; la vuelta siguiente lo mira
     senal: threading.Event = field(default_factory=threading.Event)
     senales: int = 0                              # cuántas señales llevan los hooks desde que se cargó el plugin
+    # EJ-2: tableros con tarjetas de sdd-despacho que Hermes saltó en su último tick (los apunta el hook)
+    despachar: set = field(default_factory=set)
+    vuelta_despacho: threading.Lock = field(default_factory=threading.Lock)
 
     # Compatibilidad: antes era un dict (``_RT["app"]``, ``_RT.get("hilo")``) y las pruebas lo siguen usando así
     def __getitem__(self, k: str):
@@ -225,12 +228,17 @@ def _hook_kanban(nombre: str):
         try:
             if nombre == "on_kanban_dispatch_tick":
                 res = kw.get("result")
+                # EJ-2: Hermes salta las tarjetas de sdd-despacho (no es un perfil); la vuelta siguiente lanza el
+                # despachador de ese tablero si sdd.json lo pide. Aquí solo se apunta (hilo del despachador de Hermes)
+                if _cuenta(getattr(res, "skipped_nonspawnable", 0)) and kw.get("board") and not kw.get("dry_run"):
+                    with P._RT.vuelta_despacho:
+                        P._RT.despachar.add(str(kw["board"]))
                 caidas = {c: _cuenta(getattr(res, c, 0)) for c in _CAIDAS_TICK}
                 if kw.get("dry_run") or not any(caidas.values()):
                     return None
                 dato = {"board": kw.get("board"), **{c: n for c, n in caidas.items() if n}}
             else:
-                if kw.get("assignee") != "sdd-estacion":   # solo las tarjetas de etapa del arnés
+                if kw.get("assignee") not in N.ESTACIONES:   # solo las tarjetas de etapa del arnés
                     return None
                 dato = {k: kw.get(k) for k in ("board", "task_id", "exit_kind", "outcome", "retry_status") if kw.get(k) is not None}
             P._RT.senales += 1
@@ -246,6 +254,32 @@ def _hook_kanban(nombre: str):
     return cb
 
 
+def _despachar() -> None:
+    """EJ-2: lanza lib/despachador.py (sin LLM) para cada tablero apuntado por el tick, con el Python del gateway (el
+    de Hermes: el despachador usa su kanban). El proceso va aparte (vive lo que la etapa, aunque se reinicie el
+    gateway) y lleva su candado por tablero: si ya hay uno, el nuevo sale solo. Con «llm» no se lanza nada."""
+    with P._RT.vuelta_despacho:
+        boards, P._RT.despachar = P._RT.despachar, set()
+    if not boards or N.despachador() != "directo":
+        return
+    root = Path((_leer(HOME / "instalacion.json", {}) or {}).get("root", ""))
+    script = root / "lib" / "despachador.py"
+    if not script.is_file():
+        log.warning("hermes-sdd: despachador «directo» pero no está %s", script)
+        return
+    (HOME / "despacho").mkdir(parents=True, exist_ok=True)
+    for b in sorted(boards):
+        try:
+            import subprocess
+            with open(HOME / "despacho" / f"{b}.err", "a") as err:
+                subprocess.Popen([sys.executable, str(script), "--board", b], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=err, start_new_session=True,
+                                 env={**os.environ, "PATH": PATH_CMDS, "HERMES_SDD_HOME": str(HOME)})
+            log.info("hermes-sdd: despachador lanzado para %s", b)
+        except Exception:
+            log.exception("hermes-sdd: no se pudo lanzar el despachador de %s", b)
+
+
 async def _vuelta(ciclo: int, con_bot: bool = True) -> None:
     app = P._RT.app if con_bot else None
     bot = app.bot if app is not None else None   # la app puede reconstruirse tras un fallo de conexión: siempre la actual
@@ -256,6 +290,7 @@ async def _vuelta(ciclo: int, con_bot: bool = True) -> None:
             raise
         except Exception:
             log.exception("hermes-sdd: error con la puerta %s (sigue con las demás)", idx.stem)
+    _despachar()
     tareas = []
     senal = P._RT.senal.is_set()   # EJ-3: un hook del kanban vio algo caído; se mira ya (y se consume)
     if senal:

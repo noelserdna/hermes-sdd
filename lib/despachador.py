@@ -107,6 +107,20 @@ def aplicar(kb, conn, tid: str, run_id, r: dict) -> bool:
     return bool(kb.block_task(conn, tid, reason=_redact(r["reason"]), kind=r["kind"], expected_run_id=run_id))
 
 
+def _registrar(board, titulo: str, salida: str) -> None:
+    """Una línea por tarjeta en $HERMES_SDD_HOME/despacho/<tablero>.log: «título → última línea de la salida»."""
+    try:
+        ult = ([l for l in salida.splitlines() if l.strip()] or [""])[-1]
+        with open(_home() / "despacho" / f"{board or 'default'}.log", "a") as f:
+            f.write(f"{titulo} → {ult}\n")
+    except OSError:
+        pass
+
+
+def _home() -> Path:
+    return Path(os.environ.get("HERMES_SDD_HOME") or Path.home() / ".hermes" / "hermes-sdd")
+
+
 def _matar(p: subprocess.Popen, gracia: float = 10.0) -> None:
     if p.poll() is not None:
         return
@@ -211,6 +225,7 @@ def una(kb, board, claimer: str, ttl: int) -> str | None:
                                  release_claim=True, end_run=True)
             return tid
         r = resultado("".join(trozos))
+        _registrar(board, t.title, "".join(trozos))
         if not aplicar(kb, conn, tid, run_id, r):
             print(f"despachador: {tid}: el kanban no aceptó {r['accion']}", file=sys.stderr)
     finally:
@@ -225,7 +240,7 @@ def main() -> int:
     a = ap.parse_args()
     from hermes_cli import kanban_db as kb
     nombre = a.board or "default"
-    home = Path(os.environ.get("HERMES_SDD_HOME") or Path.home() / ".hermes" / "hermes-sdd")
+    home = _home()
     (home / "despacho").mkdir(parents=True, exist_ok=True)
     candado = open(home / "despacho" / f"{nombre}.lock", "w")
     try:

@@ -11,7 +11,8 @@
 #   lanzar.sh reintentar <repo> <etapa> [fase] [--de <tarjeta>]   repite una etapa con una tarjeta nueva
 #   lanzar.sh esperar <repo> [--tag T] [--max S]      bloquea hasta un evento (etapa terminada, puerta abierta…): una línea
 #
-# Cada tarjeta de etapa la toma el perfil sdd-estacion y ejecuta `etapa.sh`. Las puertas las abre la propia etapa
+# Cada tarjeta de etapa la toma el perfil sdd-estacion (o, con «despachador»: "directo" en sdd.json, lib/despachador.py
+# sin LLM, como sdd-despacho) y ejecuta `etapa.sh`. Las puertas las abre la propia etapa
 # (puerta.sh) y las cierra el notario; después, este script crea el tramo siguiente (qué tramo toca a cada tipo de
 # puerta y resultado lo dice lib/transiciones.json; aquí, cada tramo es una función tramo_<nombre>):
 #   inicio            → requisitos
@@ -29,6 +30,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 CMD=$1; REPO=$(cd "$2" && pwd)
 BOARD=$(slug "$(basename "$REPO")")   # lib/comun.sh: el mismo nombre que da el plugin
 K=(hermes kanban --board "$BOARD")
+ASIG=$(estacion_de_etapa)   # lib/comun.sh (EJ-2): sdd-estacion (LLM) o sdd-despacho (sin LLM), según sdd.json
 
 primera_sin_aceptar() {  # primera FASE del plan sin tag fase-N-accepted (vacío si todas lo tienen)
   local n
@@ -93,7 +95,7 @@ con_huecos() {  # ¿quedan tareas [PLAN GAP] sin hacer en la FASE N? (sus pregun
   grep -qE '^- \[ \] .*\[PLAN GAP\]' "$REPO/task/TASK-FASE-$1.md" 2>/dev/null
 }
 viejas_de_fase() {  # archiva las tarjetas paradas o en espera de la FASE N (huecos, implementar, aceptar): se rehace
-  local l; l=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null) || return 0   # sin tablero legible no se archiva nada
+  local l; l=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null) || return 0   # sin tablero legible no se archiva nada
   printf '%s' "$l" | jq -r --arg n "$1" '.[]? | select((.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready" or .status == "scheduled"))
     | select((.body // "") | test("etapa\\.sh \\S+ (huecos|implementar|aceptar) " + $n + "$")) | .id' 2>/dev/null | while read -r id; do
     "${K[@]}" comment "$id" "Obsoleta: la FASE-$1 se vuelve a lanzar con tarjetas nuevas." >/dev/null 2>&1 || true
@@ -168,7 +170,7 @@ toca() {  # toca <clave>: ¿la ruta confirmada la ejecuta y aún no está hecha?
 }
 archivar_dudas() {  # archivar_dudas <motivo>: la tarjeta «Dudas» parada en su puerta y su Plan → Tareas en espera
   # (al contestar las dudas sigue otro plan; si la respuesta pidió un cambio, la ruta crea una cadena nueva)
-    local l; if l=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null); then
+    local l; if l=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null); then
       printf '%s' "$l" | jq -r '.[]? | select((.status == "blocked" and ((.body // "") | test("etapa\\.sh \\S+ dudas$")))
               or ((.status == "todo") and ((.body // "") | test("etapa\\.sh \\S+ (plan|tareas)$")))) | .id' 2>/dev/null | while read -r id; do
         "${K[@]}" comment "$id" "$1" >/dev/null 2>&1 || true
@@ -237,7 +239,7 @@ ruta_o_sigue() {  # tras un cambio de requisitos: la ruta ya confirmada sigue va
 mantener() {  # el mantenimiento en curso (.sdd/hermes/mantenimiento/en-curso.txt) → cierre (puerta global → entrega)
   local t l
   # las tarjetas de un mantenimiento anterior paradas o en espera (y su cierre) quedan obsoletas
-  if l=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null); then
+  if l=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null); then
     printf '%s' "$l" | jq -r '.[]? | select((.status == "blocked" or .status == "todo" or .status == "triage" or .status == "ready" or .status == "scheduled"))
       | select((.body // "") | test("etapa\\.sh \\S+ (mantener|cierre)$")) | .id' 2>/dev/null | while read -r id; do
       "${K[@]}" comment "$id" "Obsoleta: el mantenimiento se vuelve a lanzar con tarjetas nuevas." >/dev/null 2>&1 || true
@@ -289,11 +291,11 @@ tarjeta() {  # tarjeta <título> <padre|-> <runtime> <etapa> [fase] — imprime 
   local origen="" ya
   if [ -n "${ORIGEN:-}" ]; then
     origen="Origen: $ORIGEN · $1"
-    ya=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null | jq -r --arg o "$origen" \
+    ya=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null | jq -r --arg o "$origen" \
       '[.[]? | select(.status != "archived" and ((.body // "") | split("\n") | index($o)))][0].id // empty' 2>/dev/null || true)
     if [ -n "$ya" ]; then echo "$ya"; return 0; fi
   fi
-  local args=("$1" --assignee sdd-estacion --workspace "dir:$REPO" --max-runtime "$3" --max-retries 1
+  local args=("$1" --assignee "$ASIG" --workspace "dir:$REPO" --max-runtime "$3" --max-retries 1
               --body "${origen:+$origen
 }Ejecuta: bash $ROOT/etapa.sh $REPO $4${5:+ $5}" --json)
   # EJ-7: y con la clave de idempotencia de Hermes 1.0 (tablero, origen y título): si «list» falla al repetir el
@@ -488,7 +490,7 @@ case "$CMD" in
         echo "parada la etapa en curso ($RUNV): no entra en esta entrega" >&2
       fi
     fi
-    if L=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null); then
+    if L=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null); then
       printf '%s' "$L" | jq -r --arg f " $F " '.[]? | select(.status != "archived" and .status != "done")
         | select((.body // "") | test("etapa\\.sh \\S+ (huecos|implementar|aceptar) [0-9]+$"))
         | select(((.body | capture("(?<n>[0-9]+)$").n) as $n | $f | contains(" " + $n + " ")) | not) | .id' 2>/dev/null |
@@ -510,7 +512,7 @@ case "$CMD" in
 
   limpiar)      # archiva las tarjetas de etapa ya resueltas: bloqueadas (o en espera de un padre bloqueado) cuya misma
                 # etapa (y FASE) se repitió después en otra tarjeta que terminó (o que está en marcha: etapa.sh al acabar bien)
-    "${K[@]}" list --assignee sdd-estacion --json 2>/dev/null | jq -r '
+    "${K[@]}" list --assignee "$ASIG" --json 2>/dev/null | jq -r '
       [.[] | . + {etapa: ((.body // "") | capture("etapa\\.sh (?<e>.+)$").e // "")}
            | select(.etapa != "")] as $ts
       | $ts[] | select(.status == "blocked" or .status == "todo" or .status == "scheduled") as $b
@@ -529,13 +531,13 @@ case "$CMD" in
     # Sin --de, la vieja es la última tarjeta bloqueada de esta misma etapa (y FASE): si no, sus hijas (Aceptar tras
     # Implementar) se quedan esperando a una tarjeta que nadie va a terminar (material-montana5, M5-14)
     if [ -z "$DE" ]; then
-      DE=$("${K[@]}" list --assignee sdd-estacion --json 2>/dev/null | jq -r --arg e "etapa.sh $REPO $ETAPA${FASE:+ $FASE}" \
+      DE=$("${K[@]}" list --assignee "$ASIG" --json 2>/dev/null | jq -r --arg e "etapa.sh $REPO $ETAPA${FASE:+ $FASE}" \
         '[.[]? | select(.status == "blocked" and ((.body // "") | endswith($e)))] | sort_by(.created_at) | last | .id // empty' 2>/dev/null)
     fi
     # Si Hermes ya la está repitiendo (cada tarjeta tiene un reintento automático) o hay otra en cola, no se duplica:
     # dos a la vez chocan en el candado del repo (club, FASE-3: la vieja se reintentó sola y la nueva quedó «ocupada»)
     # (la de --de no cuenta: es la que se sustituye, aunque siga «running» porque su ejecución aún vive)
-    if "${K[@]}" list --assignee sdd-estacion --json 2>/dev/null | jq -e --arg e "etapa.sh $REPO $ETAPA${FASE:+ $FASE}" --arg de "$DE" \
+    if "${K[@]}" list --assignee "$ASIG" --json 2>/dev/null | jq -e --arg e "etapa.sh $REPO $ETAPA${FASE:+ $FASE}" --arg de "$DE" \
         'any(.[]?; .id != $de and (.status == "running" or .status == "ready" or .status == "todo" or .status == "scheduled") and ((.body // "") | endswith($e)))' >/dev/null; then
       echo "ya hay una tarjeta de $ETAPA${FASE:+ $FASE} en marcha o en cola: no se duplica" >&2; exit 1
     fi

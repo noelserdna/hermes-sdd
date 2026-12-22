@@ -35,6 +35,11 @@ fichero() {  # fichero <destino> [modo]: escribe stdin en <destino> solo si camb
 # Entrega parcial (lanzar.sh entregar): .sdd/hermes/entrega-parcial lleva las FASEs aceptadas que se entregan, y la
 # puerta de calidad de la entrega es la de cada una de esas FASEs (todas 0 o 3), no la global: lo que aún no se hizo
 # no cuenta como hueco (material-montana: se cortó tras la FASE-2 y no había forma de entregar lo aceptado).
+estacion_de_etapa() {  # EJ-2: quién toma las tarjetas de etapa, según sdd.json «despachador»: la estación LLM
+  # (perfil sdd-estacion, por defecto, «llm») o el despachador sin LLM (lib/despachador.py, «directo»: sdd-despacho)
+  if [ "$(jq -r '.despachador // "llm"' "${HERMES_SDD_HOME:-$HOME/.hermes/hermes-sdd}/sdd.json" 2>/dev/null)" = directo ]; then
+    echo sdd-despacho; else echo sdd-estacion; fi
+}
 parcial() { [ -s .sdd/hermes/entrega-parcial ]; }   # (en el repo)
 gate_entrega() {  # gate_entrega [--md]: como «sdd gate», global o FASE a FASE si la entrega es parcial
   local sdd="$ROOT/metodo/scripts/sdd.mjs"

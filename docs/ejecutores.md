@@ -9,8 +9,31 @@ Un ejecutor hace UNA etapa del método y devuelve una línea JSON con el mismo c
 Un `scheduled` que sabe cuándo se renueva la cuota añade `reset_at` (epoch); `etapa.sh` le pone `until` (ISO8601) y la
 estación lo pasa a `kanban_schedule`: el kanban despierta la tarjeta a esa hora. Sin `reset_at`, dentro de 1 h.
 
-La estación de Hermes (`sdd-estacion`) solo traduce `outcome` a una acción del kanban; nunca interpreta. Qué ejecutor
-hace cada etapa lo decide `.sdd/hermes/hermes-sdd.json` del proyecto:
+La estación de Hermes (`sdd-estacion`) solo traduce `outcome` a una acción del kanban; nunca interpreta.
+
+### Despachador sin LLM (`"despachador": "directo"`)
+
+Esa traducción no necesita un modelo. Con `"despachador": "directo"` en `~/.hermes/hermes-sdd/sdd.json` (por defecto
+`"llm"`, la estación de siempre), `lanzar.sh` asigna las tarjetas de etapa a `sdd-despacho`, que no es un perfil:
+Hermes no lanza ningún worker para ellas (las cuenta como `skipped_nonspawnable`). El plugin ve ese salto en el tick del
+kanban (`on_kanban_dispatch_tick`) y lanza `lib/despachador.py` para ese tablero, con el Python de Hermes. El
+despachador:
+
+- toma la tarjeta con `claim_task` de la API de Python, a su nombre, y alarga el claim con `heartbeat_claim` mientras
+  dura la etapa. No usa la CLI: `hermes kanban heartbeat` no alarga el claim (solo marca el latido) y el claim de
+  `hermes kanban claim` queda a nombre de un proceso que ya ha salido, así que una etapa de más de 15 min se
+  recuperaría a mitad y contaría como fallo (`tests/despachador.sh` lo comprueba en Hermes 1.0.2);
+- ejecuta la línea `Ejecuta:` y aplica la misma tabla que el SOUL de la estación (`done` → completar, `failed`/`busy`
+  → bloquear `capability`, `waiting` → bloquear `needs_input`, `scheduled` → aparcar con su `until`);
+- hace cumplir el `--max-runtime` de la tarjeta (Hermes no conoce el pid de la etapa): TERM, y la tarjeta vuelve con un
+  fallo contado, como con la estación;
+- si muere, nadie alarga el claim y Hermes recupera la tarjeta al caducar, como con un worker caído;
+- uno por tablero (candado en `despacho/<tablero>.lock`); deja una línea por tarjeta en `despacho/<tablero>.log`.
+
+Cambia de modo sin etapas en marcha: las tarjetas ya creadas siguen con la estación con la que nacieron (el plugin y
+`instalar.sh` miran las dos; `lanzar.sh` solo la del modo actual).
+
+Qué ejecutor hace cada etapa lo decide `.sdd/hermes/hermes-sdd.json` del proyecto:
 
 ```json
 { "ejecutor": "claude", "ejecutores": { "ruta": "hermes" }, "modelos": { "ruta": "anthropic/claude-sonnet-5.5" } }

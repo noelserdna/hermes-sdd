@@ -49,7 +49,7 @@ async def _avisar_fallos(bot) -> None:
         except Exception:
             continue
         for t in tareas if isinstance(tareas, list) else tareas.get("tasks", []):
-            if t.get("assignee") == "sdd-estacion" and t.get("status") in ("blocked", "triage") \
+            if N.de_etapa(t) and t.get("status") in ("blocked", "triage") \
                     and not PR.espera_persona(t):   # EJ-6: espera a la persona en su puerta, no se ha parado
                 clave = f"{b['slug']}/{t['id']}/{t.get('status')}"
                 if clave not in avisados:
@@ -85,7 +85,7 @@ async def _reintentar_perdidos(bot=None) -> list:
         if (HOME / "pausa" / b).exists() or (HOME / "pausa" / "_todo").exists() or _candado_vivo(repo):
             continue
         for t in await P._tarjetas(b):
-            if t.get("assignee") != "sdd-estacion" or t.get("status") != "blocked" \
+            if not N.de_etapa(t) or t.get("status") != "blocked" \
                     or not PERDIDO.search(t.get("last_failure_error") or ""):
                 continue
             etapa, fase = PR._etapa_de(t)

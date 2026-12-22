@@ -69,7 +69,7 @@ en_marcha() {  # imprime qué hay en marcha (una línea por cosa); nada si se pu
       | ($m | keys) as $todos
       | (reduce $todos[] as $_ ([]; . as $e
           | [$todos[] | select(. as $t | any($m[$t][]; . as $p | $st[$p] == "blocked" or any($e[]; . == $p)))])) as $espera
-      | .[] | select(.assignee == "sdd-estacion" and (.status | IN("running", "ready", "todo")))
+      | .[] | select((.assignee == "sdd-estacion" or .assignee == "sdd-despacho") and (.status | IN("running", "ready", "todo")))
       | if (.id as $i | any($espera[]; . == $i)) then "espera tarjeta \($b)/\(.id) «\(.title)»"
         else "tarjeta \($b)/\(.id) «\(.title)» (\(.status))" end' 2>/dev/null || true
   done

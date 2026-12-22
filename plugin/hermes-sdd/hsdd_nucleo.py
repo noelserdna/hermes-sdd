@@ -23,6 +23,23 @@ from pathlib import Path
 HOME = Path(os.environ.get("HERMES_SDD_HOME", Path.home() / ".hermes" / "hermes-sdd"))
 log = logging.getLogger("hermes_plugins.hermes_sdd.nucleo")   # hijo del logger del plugin: llega a gateway.log
 DESHACER_DEFECTO_S = 180
+# Quién toma las tarjetas de etapa (EJ-2): la estación LLM (perfil sdd-estacion) o el despachador sin LLM
+# (lib/despachador.py; «sdd-despacho» no es un perfil y Hermes la salta). Lo elige «despachador» en sdd.json.
+ESTACIONES = ("sdd-estacion", "sdd-despacho")
+
+
+def de_etapa(t: dict) -> bool:
+    """¿Es una tarjeta de etapa del arnés (de cualquiera de las dos estaciones)?"""
+    return t.get("assignee") in ESTACIONES
+
+
+def despachador() -> str:
+    """«directo» (lib/despachador.py) o «llm» (la estación de Hermes, por defecto), según sdd.json."""
+    try:
+        d = (json.loads((HOME / "sdd.json").read_text()) or {}).get("despachador")
+    except Exception:
+        d = None
+    return "directo" if d == "directo" else "llm"
 DESHACER_JEV_DEFECTO_S = 60   # Jev decide en piloto y auto: su ventana es aparte (más corta, para no frenar el pipeline)
 DESHACER_MIN_S, DESHACER_MAX_S = 10, 86400
 

@@ -93,7 +93,7 @@ async def _reanudar_aparcadas(boards) -> int:
     n = 0
     for b in boards:
         for t in await P._tarjetas(b):
-            if t.get("status") == "scheduled" and t.get("assignee") == "sdd-estacion":
+            if t.get("status") == "scheduled" and N.de_etapa(t):
                 try:
                     await P._cli("hermes", "kanban", "--board", b, "unblock", t["id"]); n += 1
                 except Exception as e:
