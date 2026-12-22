@@ -109,6 +109,18 @@ jq -e '.fallos == 1 and (.status == "ready" or .status == "blocked") and (.run.e
   && ok "tope de la tarjeta (3 s): el despachador corta la etapa y la tarjeta vuelve con un fallo, como enforce_max_runtime" \
   || bad "tope: $f $(cat "$T/d5.log")"
 
+# ── la etapa no hereda los secretos de quien lanza el despachador (el gateway) ────────────────────────────────────
+# La estación LLM corre etapa.sh con la terminal de Hermes, que limpia el entorno (build_subprocess_env); el despachador
+# lo lanza el plugin desde el gateway, que lleva el token del bot y las claves de los proveedores.
+printf '#!/usr/bin/env bash\nenv > %s\necho %s\n' "$T/entorno.txt" "'{\"outcome\":\"done\",\"resumen\":\"entorno\"}'" > "$T/entorno.sh"
+id=$(nueva sdd-despacho "bash $T/entorno.sh")
+TELEGRAM_BOT_TOKEN=123456:secreto-del-bot ANTHROPIC_API_KEY=sk-ant-secreto OPENROUTER_API_KEY=sk-or-secreto \
+  "$PY" "$ROOT/lib/despachador.py" --una >/dev/null 2>&1
+[ "$(estado "$id")" = done ] && ! grep -q "secreto" "$T/entorno.txt" && grep -q "^PATH=" "$T/entorno.txt" \
+  && grep -q "^HERMES_KANBAN_TASK=$id$" "$T/entorno.txt" \
+  && ok "la etapa no ve el token del bot ni las claves de quien lanza el despachador (sí su PATH y su tarjeta)" \
+  || bad "entorno de la etapa: $(grep -E 'secreto|^HERMES_KANBAN_TASK' "$T/entorno.txt" 2>/dev/null | cut -c1-60 | tr '\n' ' ') $(estado "$id")"
+
 # ── un solo despachador por tablero ───────────────────────────────────────────────────────────────────────────────
 etapa_larga 4 "$T/corta.sh"
 x=$(nueva sdd-despacho "bash $T/corta.sh"); y=$(nueva sdd-despacho "bash $T/corta.sh")
