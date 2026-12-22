@@ -218,6 +218,7 @@ def una(kb, board, claimer: str, ttl: int) -> str | None:
     t0 = time.time()
     p = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", cwd=cwd, env=env, start_new_session=True)
+    _EN_MARCHA[:] = [p]
     trozos: list[str] = []
     lector = threading.Thread(target=lambda: trozos.extend(iter(p.stdout.readline, "")), daemon=True)
     lector.start()
@@ -253,7 +254,20 @@ def una(kb, board, claimer: str, ttl: int) -> str | None:
     return tid
 
 
+_EN_MARCHA: list = []   # la etapa que corre ahora (para pararla si paran al despachador)
+
+
+def _al_parar(signum, _frame) -> None:
+    """TERM/INT/HUP: para la etapa (atiende TERM y queda «interrumpida») y sale sin tocar la tarjeta. Nadie alarga ya
+    el claim: Hermes la recupera al caducar, como la de un worker caído."""
+    for p in _EN_MARCHA:
+        _matar(p)
+    os._exit(128 + signum)
+
+
 def main() -> int:
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, _al_parar)
     ap = argparse.ArgumentParser()
     ap.add_argument("--board", default=None)
     ap.add_argument("--una", action="store_true")
