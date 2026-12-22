@@ -315,6 +315,31 @@ async def hooks_kanban():
     sk = HOME / "senales-kanban.json"
     ok(sk.exists() and json.loads(sk.read_text()).get("ultima", {}).get("hook") == "on_kanban_dispatch_tick",
        "la última señal queda en senales-kanban.json (para /doctor y para medir cuánto se adelanta al sondeo)")
+    # EJ-2: las tarjetas de sdd-despacho no son de ningún perfil y Hermes las salta (skipped_nonspawnable); con
+    # «despachador»: "directo" en sdd.json, la vuelta siguiente lanza lib/despachador.py para ese tablero, con el Python
+    # del gateway (el de Hermes). Con «llm» (por defecto) no lanza nada.
+    (T / "arnes/lib").mkdir(exist_ok=True)
+    marca = T / "despachado.txt"
+    (T / "arnes/lib/despachador.py").write_text(
+        "import sys\nopen(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" % str(marca))
+    hechos.clear()
+    saltada = NS(**{**vars(vacio), "skipped_nonspawnable": ["t_5"]})
+    if f:
+        f(board="tienda", profile_name="default", dry_run=False, outcome="ok", result=saltada)
+    await m.bucle._vuelta(1, con_bot=False)
+    time.sleep(1)
+    ok(not marca.exists() and hechos == [], f"con despachador «llm» (por defecto) una tarjeta saltada no lanza nada ({hechos})")
+    (HOME / "sdd.json").write_text(json.dumps({"despachador": "directo"}))
+    if f:
+        f(board="tienda", profile_name="default", dry_run=False, outcome="ok", result=saltada)
+    await m.bucle._vuelta(1, con_bot=False)
+    ok(esperar(lambda: marca.exists(), 10) and marca.read_text().split() == ["--board", "tienda"] and hechos == [],
+       f"EJ-2: con «directo», una tarjeta saltada por Hermes lanza el despachador de su tablero, sin sondeo "
+       f"({marca.read_text() if marca.exists() else 'nada'} {hechos})")
+    marca.unlink(missing_ok=True)
+    await m.bucle._vuelta(1, con_bot=False); time.sleep(1)
+    ok(not marca.exists(), "la señal se consume: sin tick nuevo no se lanza otro")
+    (HOME / "sdd.json").unlink()
 asyncio.run(hooks_kanban())
 shutil.rmtree(T, ignore_errors=True)
 sys.exit(1 if fallos else 0)

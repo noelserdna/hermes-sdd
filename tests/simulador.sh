@@ -7,12 +7,23 @@
 #   - ejecutor: tests/ejecutor-guion.sh (la grabación todo-app y, donde el escenario lo pide, fallos guionizados)
 #   - puertas: se deciden por guion con decidir.sh (canal local), como lo haría una persona
 #
+#   - con SIM_DESPACHADOR=directo, la estación es lib/despachador.py (EJ-2, sin LLM) y sdd.json lleva
+#     «despachador»: "directo" (tests/simulador-directo.sh); si no, la de bash de abajo, como el SOUL de la estación
+#
 #   bash tests/simulador.sh [escenario…]     (sin argumentos, todos; CONSERVAR=1 deja el directorio)
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 command -v hermes >/dev/null 2>&1 || { echo "SKIP sin hermes: el simulador usa el kanban real"; exit 0; }
 export SDD_JEV=off   # sin red: el simulador no manda nada a Jev
+DIRECTO=$([ "${SIM_DESPACHADOR:-llm}" = directo ] && echo 1 || true)
+ASIG=sdd-estacion
+if [ -n "$DIRECTO" ]; then
+  ASIG=sdd-despacho
+  HB=$(command -v hermes); HB=$(readlink -f "$HB" 2>/dev/null || echo "$HB")
+  PY=${HERMES_PY_KANBAN:-$(head -1 "$HB" | sed -n 's/^#! *//p' | awk '{print $1}')}
+  "$PY" -c 'import hermes_cli.kanban_db' 2>/dev/null || { echo "SKIP sin el Python de Hermes ($PY): el despachador lo necesita"; exit 0; }
+fi
 BASE=$(mktemp -d); [ -n "${CONSERVAR:-}" ] && echo "directorio: $BASE" || trap 'rm -rf "$BASE"' EXIT
 
 # ── piezas ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -20,6 +31,7 @@ nuevo() {  # nuevo <nombre> <guion-json>: proyecto practicado con su kanban, su 
   local d="$BASE/$1"; mkdir -p "$d/home" "$d/kanban"
   export HERMES_SDD_HOME="$d/home" HERMES_KANBAN_HOME="$d/kanban"
   jq -n --arg u "$USER" '{yo:{nombre:"Alumna", rol:"Cliente", canales:{local:$u}}}' > "$HERMES_SDD_HOME/aprobadores.json"
+  [ -n "$DIRECTO" ] && echo '{"despachador": "directo"}' > "$HERMES_SDD_HOME/sdd.json"
   hermes kanban init >/dev/null 2>&1
   R="$d/practica"; BOARD=practica; LOG="$d/sim.log"; : > "$LOG"
   bash "$ROOT/practicar.sh" "$ROOT/grabaciones/todo-app" "$R" >>"$LOG" 2>&1 || { bad "$1: practicar"; return 1; }
@@ -32,6 +44,13 @@ k() { hermes kanban --board "$BOARD" "$@"; }
 tarjetas() { k list --json 2>/dev/null | jq -c '[.[]? | select(.status != "archived")]'; }
 estacion() {  # ejecuta las tarjetas listas de la estación hasta que no quede ninguna; como profiles/sdd-estacion
   local id cmd out o
+  if [ -n "$DIRECTO" ]; then   # el despachador sin LLM; su registro (título → última línea) va al del simulador
+    local n=0; [ -f "$HERMES_SDD_HOME/despacho/$BOARD.log" ] && n=$(wc -l < "$HERMES_SDD_HOME/despacho/$BOARD.log")
+    "$PY" "$ROOT/lib/despachador.py" --board "$BOARD" 2>>"$LOG"
+    tail -n +$((n + 1)) "$HERMES_SDD_HOME/despacho/$BOARD.log" >> "$LOG" 2>/dev/null
+    tarjetas | jq -e '[.[] | select(.assignee == "sdd-estacion")] | length == 0' >/dev/null || echo "FAIL directo: hay tarjetas para la estación LLM"
+    return 0
+  fi
   while id=$(tarjetas | jq -r '[.[] | select(.assignee == "sdd-estacion" and .status == "ready")] | sort_by(.created_at) | .[0].id // empty') && [ -n "$id" ]; do
     cmd=$(k show "$id" --json | jq -r '.task.body // .body // ""' | sed -n 's/^Ejecuta: //p' | head -1)
     k claim "$id" >/dev/null 2>&1
@@ -315,7 +334,7 @@ esc_aparcada() {
   { kill "$o"; wait "$o"; } 2>/dev/null; rm -rf "$l"; pasa_la_hora "$id"
   correr decide_a 60
   [ "$(abierta | xargs -I{} jq -r '.tipo + ":" + .fase' "$HERMES_SDD_HOME/puertas/{}.json" 2>/dev/null)" = "fase:0" ] \
-    && [ -z "$(tarjetas | jq -r '.[] | select(.status == "blocked" and .assignee == "sdd-estacion") | .id')" ] \
+    && [ -z "$(tarjetas | jq -r '.[] | select(.status == "blocked" and .assignee == "'"$ASIG"'") | .id')" ] \
     && ok "repo ocupado: al soltarse el candado sigue sola hasta la puerta de la FASE-0" || bad "repo ocupado: $(tarjetas | jq -c '[.[] | {title, status}]')"
 }
 
