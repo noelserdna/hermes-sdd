@@ -66,6 +66,18 @@ jq -e '(.eventos | index("reclaimed")) and .fallos == 1 and (.status == "ready" 
   || bad "despachador muerto: $f"
 hermes kanban archive "$id" >/dev/null 2>&1
 
+# ── 3b. despachador parado con TERM (apagado de WSL, kill): su etapa no se queda huérfana ────────────────────────
+# La etapa va en su propia sesión (no la mata el reinicio del gateway). Si el despachador se para, tiene que pararla él:
+# si no, al caducar el claim Hermes la recupera y el reintento se encuentra la vieja corriendo con el repo cogido.
+etapa_larga 60 "$T/huerfana.sh"
+id=$(nueva sdd-despacho "bash $T/huerfana.sh")
+HERMES_SDD_DESPACHO_TTL=4 "$PY" "$ROOT/lib/despachador.py" --una > "$T/d3b.log" 2>&1 & DP=$!
+for _ in $(seq 1 20); do pgrep -f "$T/huerfana.sh" >/dev/null && break; sleep 0.3; done
+kill -TERM "$DP"; for _ in $(seq 1 40); do pgrep -f "$T/huerfana.sh" >/dev/null || break; sleep 0.3; done
+pgrep -f "$T/huerfana.sh" >/dev/null && { bad "TERM al despachador: su etapa sigue viva, huérfana"; pkill -f "$T/huerfana.sh"; } \
+  || ok "TERM al despachador: para también su etapa (y la tarjeta queda para que Hermes la recupere)"
+wait "$DP" 2>/dev/null; hermes kanban archive "$id" >/dev/null 2>&1
+
 # ── 4. misma tarjeta final que la estación LLM ────────────────────────────────────────────────────────────────────
 # Salidas reales de etapa.sh (las de tests/operacion.sh): proyecto en pausa, cuota agotada y repo ocupado
 R="$T/practica"; bash "$ROOT/practicar.sh" "$ROOT/grabaciones/todo-app" "$R" --sin-kanban >/dev/null 2>&1
