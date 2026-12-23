@@ -73,6 +73,28 @@ for d in "$T/s3/rep-1/1-requisitos" "$T/s3/rep-2/2-tareas" "$T/s/rep-1"; do
   grep -qx '\.sdd/hermes/etapas\.jsonl' <<< "$L" && grep -q '^acceptance/' <<< "$L" || { bad "estado: $d/estado.tgz no lleva .sdd/hermes/etapas.jsonl ni acceptance/"; continue; }
   ok "guarda el estado de la copia al acabar la etapa ($(basename "$(dirname "$d")")/$(basename "$d"))"
 done
+# H10: --despachador directo, la etapa la toma lib/despachador.py desde su tarjeta (como en producción con «directo»),
+# en un kanban desechable; con el kanban de verdad de Hermes si está
+PYK=""; command -v hermes >/dev/null 2>&1 && PYK=${HERMES_PY_KANBAN:-$(head -1 "$(command -v hermes)" | sed -n 's/^#! *//p' | awk '{print $1}')}
+if [ -n "$PYK" ] && "$PYK" -c 'import hermes_cli.kanban_db' 2>/dev/null; then
+  RD="$T/rd.jsonl"
+  HERMES_PY_KANBAN="$PYK" bash "$M" material-montana11 HEAD tareas 1 --ejecutor claude --despachador directo --salida "$T/sd" \
+    --resultados "$RD" > /dev/null 2>"$T/errd" || bad "--despachador directo sale con error: $(tail -3 "$T/errd")"
+  L=$(tail -1 "$RD" 2>/dev/null)
+  jq -e '.despachador == "directo" and .resultado == "failed" and (.motivo | test("V-16")) and (.ejecuciones | length) == 2
+    and .tarjeta.status == "blocked" and .tarjeta.bloqueo.kind == "capability" and (.tarjeta.bloqueo.reason | test("V-16"))' <<< "$L" >/dev/null 2>&1 &&
+    ok "--despachador directo: la etapa sale de su tarjeta (misma medida que a mano) y la tarjeta queda bloqueada con su motivo" ||
+    bad "--despachador directo: $L"
+  [ -s "$T/sd/rep-1/tarjeta.json" ] && ok "--despachador directo: guarda la tarjeta" || bad "sin tarjeta.json"
+  [ -z "$(ls -A "$HERMES_SDD_HOME" 2>/dev/null)" ] && ok "--despachador directo: nada en el HERMES_SDD_HOME de verdad" ||
+    bad "--despachador directo escribió en el HERMES_SDD_HOME real: $(ls -R "$HERMES_SDD_HOME" | head)"
+  hermes kanban boards list 2>/dev/null | grep -q 'copia-1' && bad "--despachador directo: creó su tablero en el kanban de verdad" ||
+    ok "--despachador directo: su tablero no está en el kanban de verdad"
+else
+  echo "SKIP --despachador directo: sin hermes o sin su Python ($PYK)"
+fi
+bash "$M" material-montana11 HEAD tareas 1 --despachador llm --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 &&
+  bad "acepta --despachador llm" || ok "--despachador llm: rechazado (las puertas irían a la instalación de verdad)"
 bash "$M" material-montana11 HEAD tareas,implementar 1 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta implementar sin FASE en una cadena" || ok "cadena con implementar sin FASE: rechazada"
 
 bash "$M" material-montana11 HEAD tareas 0 --salida "$T/x" --resultados "$T/x.jsonl" > /dev/null 2>&1 && bad "acepta k=0" || ok "rechaza k=0"

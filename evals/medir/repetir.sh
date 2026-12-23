@@ -4,6 +4,7 @@
 #
 #   evals/medir/repetir.sh <proyecto> <commit> <etapa>[-N][,<etapa>[-N]…] <k>
 #                          [--ejecutor caja|claude|…] [--modelo m] [--tope-usd x] [--salida dir] [--resultados fichero]
+#                          [--despachador directo]
 #
 #   <proyecto>  un proyecto del banco (tests/fixtures/banco/<nombre>) o la ruta de un directorio de proyecto.
 #   <commit>    el commit del arnés que se mide (p. ej. base-medicion-1): se extrae con git archive en un temporal y
@@ -33,11 +34,19 @@
 #    duras.txt, base.txt (la historia de la copia al empezar), commits.txt (lo que la etapa commiteó en la copia),
 #    pendiente.txt (lo que dejó sin commit), etapas-antes.txt (líneas de etapas.jsonl al empezar), estado.tgz (.sdd/
 #    sin runs/ y acceptance/ al acabar: veredictos, impugnaciones, JUnit) y el final del .err de cada ejecución.
+#
+# --despachador directo (H10): la etapa no se lanza a mano sino como en producción con «despachador»: "directo": una
+# tarjeta «Ejecuta: bash <arnés>/etapa.sh …» asignada a sdd-despacho, en un tablero propio de un HERMES_KANBAN_HOME
+# desechable, que toma lib/despachador.py del commit medido con el Python de Hermes ($HERMES_PY_KANBAN, o el del
+# shebang de `hermes`; y el PYTHONPATH que necesite para importar hermes_cli). Sin HERMES_SDD_SIN_KANBAN: la etapa ve su tarjeta y abre sus puertas en el
+# HERMES_SDD_HOME desechable. La línea lleva además despachador y tarjeta:{status, resumen, bloqueo, segundos}; en
+# rep-<r>/ queda tarjeta.json. Con la estación LLM no se puede hacer así: su terminal no deja pasar HERMES_SDD_HOME y
+# las puertas irían a la instalación de verdad (y a su canal); esa comparación es evals/medir/despacho-aa.sh.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 uso() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "repetir.sh: $*" >&2; exit 2; }
-POS=(); EJ=caja; MODELO=""; TOPE=""; SAL=""; RESULT="$ROOT/evals/results.jsonl"
+POS=(); EJ=caja; MODELO=""; TOPE=""; SAL=""; RESULT="$ROOT/evals/results.jsonl"; DESP=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --ejecutor) EJ=${2:-}; shift 2 ;;
@@ -45,6 +54,7 @@ while [ $# -gt 0 ]; do
     --tope-usd) TOPE=${2:-}; shift 2 ;;
     --salida) SAL=${2:-}; shift 2 ;;
     --resultados) RESULT=${2:-}; shift 2 ;;
+    --despachador) DESP=${2:-}; shift 2 ;;
     -h|--help) uso; exit 0 ;;
     -*) die "argumento desconocido $1" ;;
     *) POS+=("$1"); shift ;;
@@ -53,6 +63,14 @@ done
 [ "${#POS[@]}" = 4 ] || { uso >&2; exit 2; }
 PROY=${POS[0]}; COMMIT=${POS[1]}; ET=${POS[2]}; K=${POS[3]}
 command -v jq >/dev/null || die "necesita jq"
+case "$DESP" in
+  "") ;;
+  directo) command -v hermes >/dev/null || die "--despachador directo necesita hermes"
+           PYK=${HERMES_PY_KANBAN:-$(head -1 "$(command -v hermes)" | sed -n 's/^#! *//p' | awk '{print $1}')}
+           "${PYK:-python3}" -c 'import hermes_cli.kanban_db' 2>/dev/null || die "--despachador directo: ${PYK:-python3} no importa hermes_cli (HERMES_PY_KANBAN, PYTHONPATH)" ;;
+  llm) die "--despachador llm: la terminal de la estación no deja pasar HERMES_SDD_HOME (las puertas irían a la instalación); usa evals/medir/despacho-aa.sh" ;;
+  *) die "--despachador: directo" ;;
+esac
 case "$K" in ''|*[!0-9]*) die "k no es un número: $K" ;; esac
 [ "$K" -ge 1 ] || die "k tiene que ser 1 o más"
 case "$TOPE" in ''|*[0-9]*) ;; *) die "--tope-usd no es un número: $TOPE" ;; esac
@@ -123,8 +141,24 @@ for r in $(seq 1 "$K"); do
   rm -f "$C"/.sdd/hermes/runs/*.err 2>/dev/null
   ANTES=$(cat "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | grep -c . || true); echo "$ANTES" > "$D/etapas-antes.txt"
   HEAD0=$(git -C "$C" rev-parse HEAD); git -C "$C" log --oneline > "$D/base.txt" 2>/dev/null
-  ( cd "$C" && HERMES_SDD_HOME="$HS" HERMES_SDD_SIN_KANBAN=1 bash "$H/etapa.sh" "$C" "$ETAPA" ${FASE:+"$FASE"} ) > "$D/salida.txt" 2>&1
-  OUT=$(grep '^{' "$D/salida.txt" | tail -1); jq -e . >/dev/null 2>&1 <<< "$OUT" || OUT='{}'
+  TARJ=null
+  if [ -z "$DESP" ]; then
+    ( cd "$C" && HERMES_SDD_HOME="$HS" HERMES_SDD_SIN_KANBAN=1 bash "$H/etapa.sh" "$C" "$ETAPA" ${FASE:+"$FASE"} ) > "$D/salida.txt" 2>&1
+    OUT=$(grep '^{' "$D/salida.txt" | tail -1)
+  else   # la tarjeta, como la crea lanzar.sh, y el despachador (su registro: «título → última línea de la etapa»)
+    B=$(basename "$C"); T0=$(date +%s)
+    export HERMES_KANBAN_HOME="$T/kanban"; mkdir -p "$HERMES_KANBAN_HOME"
+    hermes kanban boards list 2>/dev/null | grep -qw "$B" || hermes kanban boards create "$B" >/dev/null 2>&1
+    TID=$(hermes kanban --board "$B" create "$p (repetir)" --assignee sdd-despacho --workspace "dir:$C" --max-runtime 120m \
+          --max-retries 1 --body "Ejecuta: bash $H/etapa.sh $C $ETAPA${FASE:+ $FASE}" --json | jq -r .id)
+    ( cd "$C" && HERMES_SDD_HOME="$HS" "$PYK" "$H/lib/despachador.py" --board "$B" --una ) > "$D/salida.txt" 2>&1
+    hermes kanban --board "$B" show "$TID" --json > "$D/tarjeta.json" 2>/dev/null
+    OUT=$(sed -n 's/^.* → //p' "$HS/despacho/$B.log" 2>/dev/null | tail -1)
+    TARJ=$(jq -c --argjson s "$(( $(date +%s) - T0 ))" '{status: .task.status, resumen: (.latest_summary // .task.result),
+      bloqueo: ([.events[] | select(.kind == "blocked") | .payload] | last // null), segundos: $s}' "$D/tarjeta.json" 2>/dev/null) || TARJ=null
+    [ -n "$TARJ" ] || TARJ=null
+  fi
+  jq -e . >/dev/null 2>&1 <<< "$OUT" || OUT='{}'
   LINEA=$(tail -n +"$((ANTES + 1))" "$C/.sdd/hermes/etapas.jsonl" 2>/dev/null | tail -1)
   jq -e . >/dev/null 2>&1 <<< "$LINEA" || LINEA='{}'
   printf '%s\n' "$LINEA" > "$D/etapa.json"
@@ -142,6 +176,7 @@ for r in $(seq 1 "$K"); do
   if [ $rc = 2 ]; then DJ='{"ok":null,"detalle":"sin comprobación dura para esta etapa"}'
   else DJ=$(jq -nc --arg d "$DURAS" '{ok: ($d == ""), detalle: (if $d == "" then null else $d end)}'); fi
   L=$(jq -nc --argjson l "$LINEA" --argjson o "$OUT" --argjson p "$PUERTA" --argjson d "$DJ" --arg proy "$NOMBRE" --arg et "$ETAPA" \
+    --arg desp "$DESP" --argjson tarj "$TARJ" \
     --arg fase "$FASE" --argjson r "$r" --argjson k "$K" --argjson paso "$n" --arg cad "$ET" --arg sha "$SHA" --arg f "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {fecha: $f, medicion: "repetir", proyecto: $proy, etapa: $et, fase: (if $fase == "" then null else ($fase | tonumber) end),
      rep: $r, k: $k, paso: $paso, cadena: $cad, arnes: $sha, resultado: ($l.resultado // $o.outcome // null), motivo: ($l.motivo // $o.reason // null),
@@ -149,7 +184,7 @@ for r in $(seq 1 "$K"); do
      segundos: ($l.segundos // null), ejecuciones: ($l.ejecuciones // []),
      versiones: {claude_code: ($l.claude_code // null), modelo: ($l.modelo // null), node: ($l.node // null),
                  imagen: ($l.imagen // null), ejecutor: ($l.ejecutor // null)},
-     duras: $d}') || die "no se pudo componer la línea de la repetición $r ($p)"
+     duras: $d} + (if $desp == "" then {} else {despachador: $desp, tarjeta: $tarj} end)') || die "no se pudo componer la línea de la repetición $r ($p)"
   printf '%s\n' "$L" >> "$RESULT" || die "no se pudo escribir en $RESULT"
   printf '%s\n' "$L"
   [ "$(jq -r .resultado <<< "$L")" = done ] || break   # como el pipeline: tras un fallo no corre la siguiente etapa
