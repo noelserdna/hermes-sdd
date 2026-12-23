@@ -268,11 +268,16 @@ def _despachar() -> None:
         log.warning("hermes-sdd: despachador «directo» pero no está %s", script)
         return
     (HOME / "despacho").mkdir(parents=True, exist_ok=True)
+    # El Python del gateway importa Hermes por el sys.path que le monta su lanzador (`python3 -I -c …`: la raíz de
+    # hermes-agent y el venv de ~/.hermes/installs), no por el entorno: el hijo arranca con ese mismo sys.path (-I: ni
+    # PYTHONPATH ni el site del usuario) y corre el despachador como script
+    arranque = ("import runpy, sys; sys.path[:0] = %r; sys.argv = sys.argv[1:]; "
+                "runpy.run_path(sys.argv[0], run_name='__main__')" % [p for p in sys.path if p])
     for b in sorted(boards):
         try:
             import subprocess
             with open(HOME / "despacho" / f"{b}.err", "a") as err:
-                subprocess.Popen([sys.executable, str(script), "--board", b], stdin=subprocess.DEVNULL,
+                subprocess.Popen([sys.executable, "-I", "-c", arranque, str(script), "--board", b], stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=err, start_new_session=True,
                                  env={**os.environ, "PATH": PATH_CMDS, "HERMES_SDD_HOME": str(HOME)})
             log.info("hermes-sdd: despachador lanzado para %s", b)
