@@ -320,8 +320,16 @@ async def hooks_kanban():
     # del gateway (el de Hermes). Con «llm» (por defecto) no lanza nada.
     (T / "arnes/lib").mkdir(exist_ok=True)
     marca = T / "despachado.txt"
+    # El despachador importa hermes_cli. En hermes-win el gateway es `python3 -I -c '…sys.path.insert(0, hermes-agent)…'`
+    # con sus dependencias en un venv que también añade a sys.path en tiempo de ejecución: un hijo con sys.executable y
+    # el entorno no ve nada de eso (ModuleNotFoundError: hermes_cli, 23-dic). Aquí, un módulo que este proceso solo
+    # alcanza por su sys.path, como el gateway.
+    raiz = T / "raiz-hermes"; raiz.mkdir(exist_ok=True)
+    (raiz / "hsdd_falso_hermes_cli.py").write_text("")
+    sys.path.insert(0, str(raiz))
+    os.environ.pop("PYTHONPATH", None)
     (T / "arnes/lib/despachador.py").write_text(
-        "import sys\nopen(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" % str(marca))
+        "import sys\nimport hsdd_falso_hermes_cli\nopen(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" % str(marca))
     hechos.clear()
     saltada = NS(**{**vars(vacio), "skipped_nonspawnable": ["t_5"]})
     if f:
